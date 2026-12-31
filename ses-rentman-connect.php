@@ -1,0 +1,70 @@
+<?php
+/**
+ * Plugin Name:       SES Rentman Connect
+ * Description:       Connects the Sydney Event Services shop to Rentman: product sync into WooCommerce and hire requests into Rentman (test mode by default).
+ * Version:           0.3.1
+ * Requires at least: 6.4
+ * Requires PHP:      8.0
+ * Author:            Sydney Event Services
+ * License:           GPL-2.0-or-later
+ * Text Domain:       ses-rentman-connect
+ * WC requires at least: 8.9
+ *
+ * The Rentman API token is NEVER stored in the database or shown in the browser.
+ * Add it to wp-config.php instead:
+ *     define( 'SES_RENTMAN_TOKEN', 'your-token-here' );
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+define( 'SES_RC_VERSION', '0.3.1' );
+define( 'SES_RC_DIR', plugin_dir_path( __FILE__ ) );
+
+require_once SES_RC_DIR . 'includes/class-ses-rc-settings.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-api.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-sync.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-shop.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-requests.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-admin.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-updater.php';
+
+// GitHub repository that publishes releases ("owner/name"). Empty = no update checks.
+if ( ! defined( 'SES_RC_UPDATE_REPO' ) ) {
+	define( 'SES_RC_UPDATE_REPO', 'mitch5147/ses-rentman-connect' );
+}
+
+// Declare compatibility with WooCommerce's order storage and block checkout.
+add_action(
+	'before_woocommerce_init',
+	static function () {
+		if ( class_exists( \Automattic\WooCommerce\Utilities\FeaturesUtil::class ) ) {
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'custom_order_tables', __FILE__, true );
+			\Automattic\WooCommerce\Utilities\FeaturesUtil::declare_compatibility( 'cart_checkout_blocks', __FILE__, true );
+		}
+	}
+);
+
+add_action(
+	'plugins_loaded',
+	static function () {
+		$api  = new SES_RC_API();
+		$sync = null;
+
+		if ( class_exists( 'WooCommerce' ) ) {
+			$sync = new SES_RC_Sync( $api );
+			$sync->register();
+			( new SES_RC_Shop() )->register();
+			( new SES_RC_Requests( $api ) )->register();
+		}
+
+		if ( is_admin() ) {
+			( new SES_RC_Admin( $api, $sync ) )->register();
+		}
+
+		( new SES_RC_Updater( (string) SES_RC_UPDATE_REPO, __FILE__ ) )->register();
+	}
+);
+
+register_deactivation_hook( __FILE__, array( 'SES_RC_Sync', 'unschedule' ) );

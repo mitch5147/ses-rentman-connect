@@ -1,0 +1,493 @@
+<?php
+/**
+ * Product sync: Rentman equipment with "In webshop" = Yes  ->  WooCommerce products.
+ *
+ * Reads from Rentman only. Writes to WooCommerce on this site.
+ * Runs in batches through Action Scheduler (bundled with WooCommerce), every 6 hours
+ * and on the "Sync now" button.
+ *
+ * Matching order for an equipment item:
+ *   1. product meta _ses_rentman_id
+ *   2. SKU equal to the Rentman code
+ *   3. exact product name, among products not yet linked to Rentman
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class SES_RC_Sync {
+
+	const HOOK_START     = 'ses_rc_sync_start';
+	const HOOK_BATCH     = 'ses_rc_sync_batch';
+	const GROUP          = 'ses-rentman-connect';
+	const BATCH_SIZE     = 20;
+	const INTERVAL       = 6 * HOUR_IN_SECONDS;
+	const QUEUE_OPTION   = 'ses_rc_sync_queue';
+	const STATUS_OPTION  = 'ses_rc_sync_status';
+	const FOLDERS_OPTION = 'ses_rc_sync_folders';
+
+	// Product meta keys (shared with the hand-loaded products).
+	const META_ID            = '_ses_rentman_id';
+	const META_MODE_OVERRIDE = '_ses_pricing_mode';          // Manual: "show" | "request" | "".
+	const META_MODE_RENTMAN  = '_ses_rentman_pricing_mode';  // From Rentman's custom field.
+	const META_IMAGE_REF     = '_ses_rentman_image';
+	const META_SYNCED_AT     = '_ses_rentman_synced_at';
+	const META_KEEP          = '_ses_keep_content';          // "yes" = keep website descriptions, SEO text and photo.
+	const PREVIEW_OPTION     = 'ses_rc_sync_preview';
+
+	/** Fields requested for the sync list. */
+	const LIST_FIELDS = array(
+		'id',
+		'name',
+		'code',
+		'in_shop',
+		'shop_featured',
+		'shop_description_short',
+		'shop_description_long',
+		'shop_seo_title',
+		'shop_seo_keyword',
+		'shop_seo_description',
+		'price',
+		'folder',
+		'image',
+		'custom',
+	);
+
+	private SES_RC_API $api;
+
+	public function __construct( SES_RC_API $api ) {
+		$this->api = $api;
+	}
+
+	public function register(): void {
+		add_action( self::HOOK_START, array( $this, 'start' ) );
+		add_action( self::HOOK_BATCH, array( $this, 'batch' ) );
+		add_action( 'init', array( $this, 'ensure_schedule' ) );
+	}
+
+	public function ensure_schedule(): void {
+		if ( ! function_exists( 'as_has_scheduled_action' ) || ! $this->api->has_token() ) {
+			return;
+		}
+		if ( ! as_has_scheduled_action( self::HOOK_START, array(), self::GROUP ) ) {
+			as_schedule_recurring_action( time() + 10 * MINUTE_IN_SECONDS, self::INTERVAL, self::HOOK_START, array(), self::GROUP );
+		}
+	}
+
+	public static function unschedule(): void {
+		if ( function_exists( 'as_unschedule_all_actions' ) ) {
+			as_unschedule_all_actions( self::HOOK_START, array(), self::GROUP );
+			as_unschedule_all_actions( self::HOOK_BATCH, array(), self::GROUP );
+		}
+	}
+
+	/** Queue a sync to run in the next minute (the "Sync now" button). */
+	public function queue_now(): bool {
+		if ( ! function_exists( 'as_enqueue_async_action' ) ) {
+			return false;
+		}
+		as_enqueue_async_action( self::HOOK_START, array(), self::GROUP );
+		$this->set_status( array( 'state' => 'queued' ) );
+		return true;
+	}
+
+	public static function status(): array {
+		$status = get_option( self::STATUS_OPTION, array() );
+		return is_array( $status ) ? $status : array();
+	}
+
+	private function set_status( array $changes ): void {
+		update_option( self::STATUS_OPTION, array_merge( self::status(), $changes, array( 'touched' => time() ) ), false );
+	}
+
+	/**
+	 * Step 1 of a sync: fetch the full list from Rentman, then queue batches.
+	 */
+	public function start(): void {
+		if ( ! class_exists( 'WooCommerce' ) ) {
+			return;
+		}
+
+		// The first sync only runs after someone has looked at a preview.
+		if ( ! get_option( self::PREVIEW_OPTION ) ) {
+			$this->set_status(
+				array(
+					'state'  => 'waiting',
+					'errors' => array( 'Run "Preview sync" first. Nothing is synced until a preview has been checked.' ),
+				)
+			);
+			return;
+		}
+
+		$this->set_status(
+			array(
+				'state'    => 'running',
+				'started'  => time(),
+				'created'  => 0,
+				'updated'  => 0,
+				'hidden'   => 0,
+				'errors'   => array(),
+				'total'    => 0,
+				'finished' => null,
+			)
+		);
+
+		$records = $this->api->get_all( 'equipment', self::LIST_FIELDS );
+		if ( is_wp_error( $records ) ) {
+			$this->set_status(
+				array(
+					'state'  => 'failed',
+					'errors' => array( $records->get_error_message() ),
+				)
+			);
+			return;
+		}
+
+		$in_shop = array_values( array_filter( $records, static fn( $r ) => ! empty( $r['in_shop'] ) ) );
+
+		// Safety: never hide the whole shop because of an empty or unexpected answer.
+		if ( ! $in_shop ) {
+			$this->set_status(
+				array(
+					'state'  => 'failed',
+					'errors' => array( sprintf( 'Rentman returned %d items but none with "In webshop" = Yes. Nothing was changed.', count( $records ) ) ),
+				)
+			);
+			return;
+		}
+
+		// Folder names become product categories.
+		$folders = $this->api->get_all( 'folders', array( 'id', 'name' ) );
+		$names   = array();
+		if ( ! is_wp_error( $folders ) ) {
+			foreach ( $folders as $folder ) {
+				$names[ (int) $folder['id'] ] = (string) ( $folder['name'] ?? '' );
+			}
+		}
+		update_option( self::FOLDERS_OPTION, $names, false );
+		update_option( self::QUEUE_OPTION, $in_shop, false );
+
+		$this->set_status( array( 'total' => count( $in_shop ) ) );
+		$this->hide_missing( array_map( static fn( $r ) => (int) $r['id'], $in_shop ) );
+
+		as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => 0 ), self::GROUP );
+	}
+
+	/**
+	 * Step 2: create or update one batch of products, then queue the next batch.
+	 */
+	public function batch( $offset = 0 ): void {
+		$offset = (int) $offset;
+		$queue  = get_option( self::QUEUE_OPTION, array() );
+		$slice  = array_slice( is_array( $queue ) ? $queue : array(), $offset, self::BATCH_SIZE );
+		$status = self::status();
+
+		foreach ( $slice as $record ) {
+			try {
+				$result = $this->upsert( $record );
+				if ( 'created' === $result ) {
+					++$status['created'];
+				} else {
+					++$status['updated'];
+				}
+			} catch ( Throwable $e ) {
+				$status['errors'][] = sprintf( '%s (Rentman id %d): %s', $record['name'] ?? '?', (int) ( $record['id'] ?? 0 ), $e->getMessage() );
+			}
+		}
+
+		$status['errors'] = array_slice( $status['errors'] ?? array(), -50 );
+		$this->set_status( $status );
+
+		$next = $offset + self::BATCH_SIZE;
+		if ( $next < count( $queue ) ) {
+			as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => $next ), self::GROUP );
+			return;
+		}
+
+		delete_option( self::QUEUE_OPTION );
+		$this->set_status(
+			array(
+				'state'    => 'done',
+				'finished' => time(),
+			)
+		);
+	}
+
+	/**
+	 * Create or update the WooCommerce product for one Rentman item.
+	 *
+	 * @return string "created" or "updated".
+	 */
+	public function upsert( array $record ): string {
+		$rentman_id = (int) $record['id'];
+		$name       = trim( (string) ( $record['name'] ?? '' ) );
+		$code       = trim( (string) ( $record['code'] ?? '' ) );
+
+		$product_id = $this->find_product( $rentman_id, $code, $name );
+		$product    = $product_id ? wc_get_product( $product_id ) : null;
+		$created    = false;
+
+		if ( ! $product ) {
+			$product = new WC_Product_Simple();
+			$created = true;
+		}
+
+		$product->set_name( '' !== $name ? $name : 'Rentman item ' . $rentman_id );
+		$product->set_status( 'publish' );
+		$product->set_catalog_visibility( 'visible' );
+		$product->set_regular_price( wc_format_decimal( (string) ( $record['price'] ?? '0' ) ) );
+		$product->set_sale_price( '' );
+		$product->set_featured( ! empty( $record['shop_featured'] ) );
+		$product->set_virtual( true ); // Hire items are not shipped through WooCommerce.
+		$product->set_sold_individually( false );
+
+		$keep  = 'yes' === (string) $product->get_meta( self::META_KEEP );
+		$long  = (string) ( $record['shop_description_long'] ?? '' );
+		$short = (string) ( $record['shop_description_short'] ?? '' );
+		// Empty Rentman text never blanks the website text.
+		if ( ! $keep && '' !== trim( wp_strip_all_tags( $long ) ) ) {
+			$product->set_description( wp_kses_post( $long ) );
+		}
+		if ( ! $keep && '' !== trim( wp_strip_all_tags( $short ) ) ) {
+			$product->set_short_description( wp_kses_post( $short ) );
+		}
+
+		if ( '' !== $code ) {
+			$owner = wc_get_product_id_by_sku( $code );
+			if ( ! $owner || $owner === $product->get_id() ) {
+				$product->set_sku( $code );
+			}
+		}
+
+		$category = $this->category_id( $record['folder'] ?? null );
+		if ( $category ) {
+			$product->set_category_ids( array( $category ) );
+		}
+
+		$product->update_meta_data( self::META_ID, (string) $rentman_id );
+		$product->update_meta_data( self::META_MODE_RENTMAN, $this->pricing_mode_from_rentman( $record ) );
+		if ( ! $keep ) {
+			foreach ( array( 'shop_seo_title' => '_ses_seo_title', 'shop_seo_keyword' => '_ses_seo_keyword', 'shop_seo_description' => '_ses_seo_description' ) as $field => $meta ) {
+				$value = sanitize_textarea_field( (string) ( $record[ $field ] ?? '' ) );
+				if ( '' !== $value ) {
+					$product->update_meta_data( $meta, $value );
+				}
+			}
+		}
+		$product->update_meta_data( self::META_SYNCED_AT, (string) time() );
+
+		$product->save();
+
+		if ( ! $keep ) {
+			$this->sync_image( $product, $record['image'] ?? null );
+		}
+
+		return $created ? 'created' : 'updated';
+	}
+
+	/**
+	 * Dry run: fetch the Rentman list and report what the sync would match or create. Writes nothing to products.
+	 *
+	 * @return array|WP_Error Rows: rentman_id, name, code, match (id|sku|name|new), product_id, product_name.
+	 */
+	public function preview() {
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop' ) );
+		if ( is_wp_error( $records ) ) {
+			return $records;
+		}
+		$rows = array();
+		foreach ( $records as $record ) {
+			if ( empty( $record['in_shop'] ) ) {
+				continue;
+			}
+			$name       = trim( (string) ( $record['name'] ?? '' ) );
+			$code       = trim( (string) ( $record['code'] ?? '' ) );
+			$product_id = $this->find_product( (int) $record['id'], $code, $name, $how );
+			$rows[]     = array(
+				'rentman_id'   => (int) $record['id'],
+				'name'         => $name,
+				'code'         => $code,
+				'match'        => $product_id ? $how : 'new',
+				'product_id'   => $product_id,
+				'product_name' => $product_id ? get_the_title( $product_id ) : '',
+			);
+		}
+		update_option(
+			self::PREVIEW_OPTION,
+			array(
+				'time' => time(),
+				'rows' => $rows,
+			),
+			false
+		);
+		return $rows;
+	}
+
+	private function find_product( int $rentman_id, string $code, string $name, &$how = '' ): int {
+		$ids = get_posts(
+			array(
+				'post_type'      => 'product',
+				'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+				'meta_key'       => self::META_ID, // phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_value'     => (string) $rentman_id, // phpcs:ignore WordPress.DB.SlowDBQuery
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+			)
+		);
+		if ( $ids ) {
+			$how = 'id';
+			return (int) $ids[0];
+		}
+
+		if ( '' !== $code ) {
+			$by_sku = (int) wc_get_product_id_by_sku( $code );
+			if ( $by_sku && ! get_post_meta( $by_sku, self::META_ID, true ) ) {
+				$how = 'sku';
+				return $by_sku;
+			}
+		}
+
+		if ( '' !== $name ) {
+			$by_name = get_posts(
+				array(
+					'post_type'      => 'product',
+					'post_status'    => array( 'publish', 'draft', 'pending', 'private' ),
+					'title'          => $name,
+					'fields'         => 'ids',
+					'posts_per_page' => 5,
+					'meta_query'     => array( // phpcs:ignore WordPress.DB.SlowDBQuery
+						array(
+							'key'     => self::META_ID,
+							'compare' => 'NOT EXISTS',
+						),
+					),
+				)
+			);
+			if ( 1 === count( $by_name ) ) {
+				$how = 'name';
+				return (int) $by_name[0];
+			}
+		}
+
+		return 0;
+	}
+
+	/**
+	 * Read the "web pricing" custom field chosen on the settings page.
+	 * Any value containing "request" (or "no"/"false"/"0" for a yes/no field named "show price") means price on request.
+	 */
+	private function pricing_mode_from_rentman( array $record ): string {
+		$key = SES_RC_Settings::get( 'pricing_field' );
+		if ( '' === $key ) {
+			return '';
+		}
+		$custom = is_array( $record['custom'] ?? null ) ? $record['custom'] : array();
+		$value  = $custom[ $key ] ?? ( $record[ $key ] ?? null );
+		if ( null === $value || '' === $value ) {
+			return '';
+		}
+		if ( is_bool( $value ) ) {
+			return $value ? 'show' : 'request';
+		}
+		$value = strtolower( trim( (string) $value ) );
+		if ( str_contains( $value, 'request' ) || in_array( $value, array( 'no', 'false', '0' ), true ) ) {
+			return 'request';
+		}
+		return 'show';
+	}
+
+	private function category_id( $folder_ref ): int {
+		$folder_id = SES_RC_API::ref_id( $folder_ref );
+		$names     = get_option( self::FOLDERS_OPTION, array() );
+		$name      = is_array( $names ) ? trim( (string) ( $names[ $folder_id ] ?? '' ) ) : '';
+		if ( '' === $name ) {
+			return 0;
+		}
+		$term = term_exists( $name, 'product_cat' );
+		if ( ! $term ) {
+			$term = wp_insert_term( $name, 'product_cat' );
+		}
+		if ( is_wp_error( $term ) ) {
+			return 0;
+		}
+		return (int) ( is_array( $term ) ? $term['term_id'] : $term );
+	}
+
+	/**
+	 * Download the Rentman image once; only re-download when the Rentman file changes.
+	 */
+	private function sync_image( WC_Product $product, $image_ref ): void {
+		$file_id = SES_RC_API::ref_id( $image_ref );
+		if ( ! $file_id || (string) $file_id === (string) $product->get_meta( self::META_IMAGE_REF ) ) {
+			return;
+		}
+		// Never replace a photo that was added on the website by hand.
+		if ( $product->get_image_id() && '' === (string) $product->get_meta( self::META_IMAGE_REF ) ) {
+			return;
+		}
+
+		$file = $this->api->get_one( '/files/' . $file_id );
+		if ( is_wp_error( $file ) || empty( $file['url'] ) ) {
+			return;
+		}
+
+		require_once ABSPATH . 'wp-admin/includes/media.php';
+		require_once ABSPATH . 'wp-admin/includes/file.php';
+		require_once ABSPATH . 'wp-admin/includes/image.php';
+
+		$tmp = download_url( (string) $file['url'], 60 );
+		if ( is_wp_error( $tmp ) ) {
+			return;
+		}
+
+		$filename = sanitize_file_name( (string) ( $file['name'] ?? ( 'rentman-' . $file_id . '.jpg' ) ) );
+		$attach   = media_handle_sideload(
+			array(
+				'name'     => $filename,
+				'tmp_name' => $tmp,
+			),
+			$product->get_id(),
+			$product->get_name()
+		);
+
+		if ( is_wp_error( $attach ) ) {
+			wp_delete_file( $tmp );
+			return;
+		}
+
+		$product->set_image_id( $attach );
+		$product->update_meta_data( self::META_IMAGE_REF, (string) $file_id );
+		$product->save();
+	}
+
+	/**
+	 * Products linked to Rentman whose item is no longer "In webshop" go to Draft (never deleted).
+	 */
+	private function hide_missing( array $live_ids ): void {
+		$linked = get_posts(
+			array(
+				'post_type'      => 'product',
+				'post_status'    => 'publish',
+				'meta_key'       => self::META_ID, // phpcs:ignore WordPress.DB.SlowDBQuery
+				'fields'         => 'ids',
+				'posts_per_page' => -1,
+			)
+		);
+		$live   = array_flip( $live_ids );
+		$hidden = 0;
+		foreach ( $linked as $post_id ) {
+			$rid = (int) get_post_meta( $post_id, self::META_ID, true );
+			if ( $rid && ! isset( $live[ $rid ] ) ) {
+				wp_update_post(
+					array(
+						'ID'          => $post_id,
+						'post_status' => 'draft',
+					)
+				);
+				++$hidden;
+			}
+		}
+		$this->set_status( array( 'hidden' => $hidden ) );
+	}
+}

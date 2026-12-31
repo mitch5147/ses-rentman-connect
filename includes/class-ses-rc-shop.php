@@ -1,0 +1,269 @@
+<?php
+/**
+ * Shop behaviour: hire list instead of a cart purchase.
+ *
+ * - "Show price" items show the day rate; "Price on request" items hide it.
+ * - No payment step: checkout becomes "Send hire request".
+ * - Checkout asks for hire start date, end date and venue (block and classic checkout).
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class SES_RC_Shop {
+
+	const FIELD_START = 'ses/hire-start';
+	const FIELD_END   = 'ses/hire-end';
+	const FIELD_VENUE = 'ses/venue';
+
+	public function register(): void {
+		// Prices and buttons.
+		add_filter( 'woocommerce_get_price_html', array( $this, 'price_html' ), 20, 2 );
+		add_filter( 'woocommerce_product_single_add_to_cart_text', array( $this, 'button_text' ), 20, 2 );
+		add_filter( 'woocommerce_product_add_to_cart_text', array( $this, 'button_text' ), 20, 2 );
+		add_filter( 'woocommerce_cart_item_price', array( $this, 'cart_item_price' ), 20, 2 );
+		add_filter( 'woocommerce_cart_item_subtotal', array( $this, 'cart_item_price' ), 20, 2 );
+		add_action( 'woocommerce_before_calculate_totals', array( $this, 'zero_request_items' ), 20 );
+
+		// No payment, request wording.
+		add_filter( 'woocommerce_cart_needs_payment', '__return_false' );
+		add_filter( 'woocommerce_order_needs_payment', '__return_false' );
+		add_filter( 'woocommerce_order_button_text', static fn() => 'Send hire request' );
+		add_action( 'woocommerce_before_cart', array( $this, 'notice' ) );
+		add_action( 'woocommerce_before_checkout_form', array( $this, 'notice' ) );
+
+		// Hire dates and venue: block checkout.
+		add_action( 'woocommerce_init', array( $this, 'register_block_fields' ) );
+		add_action( 'woocommerce_validate_additional_field', array( $this, 'validate_block_field' ), 10, 3 );
+
+		// Hire dates and venue: classic checkout.
+		add_action( 'woocommerce_after_order_notes', array( $this, 'classic_fields' ) );
+		add_action( 'woocommerce_checkout_process', array( $this, 'classic_validate' ) );
+		add_action( 'woocommerce_checkout_create_order', array( $this, 'classic_save' ), 10, 2 );
+
+		// Product edit screen: manual pricing mode.
+		add_action( 'woocommerce_product_options_general_product_data', array( $this, 'product_field' ) );
+		add_action( 'woocommerce_admin_process_product_object', array( $this, 'product_save' ) );
+	}
+
+	/* ---------- Pricing mode ---------- */
+
+	public static function mode( $product ): string {
+		if ( ! $product instanceof WC_Product ) {
+			return 'show';
+		}
+		$override = (string) $product->get_meta( SES_RC_Sync::META_MODE_OVERRIDE );
+		if ( in_array( $override, array( 'show', 'request' ), true ) ) {
+			return $override;
+		}
+		$rentman = (string) $product->get_meta( SES_RC_Sync::META_MODE_RENTMAN );
+		return 'request' === $rentman ? 'request' : 'show';
+	}
+
+	public function price_html( $html, $product ) {
+		if ( 'request' === self::mode( $product ) ) {
+			return '<span class="ses-price-on-request">Price on request</span>';
+		}
+		if ( '' === (string) $html ) {
+			return $html;
+		}
+		return $html . ' <span class="ses-per-day">per day</span>';
+	}
+
+	public function button_text( $text, $product = null ) {
+		if ( $product instanceof WC_Product && 'request' === self::mode( $product ) ) {
+			return 'Request a price';
+		}
+		return 'Add to hire list';
+	}
+
+	public function cart_item_price( $html, $cart_item ) {
+		$product = $cart_item['data'] ?? null;
+		return 'request' === self::mode( $product ) ? 'Price on request' : $html;
+	}
+
+	public function zero_request_items( $cart ): void {
+		if ( is_admin() && ! wp_doing_ajax() ) {
+			return;
+		}
+		foreach ( $cart->get_cart() as $item ) {
+			if ( 'request' === self::mode( $item['data'] ) ) {
+				$item['data']->set_price( 0 );
+			}
+		}
+	}
+
+	public function notice(): void {
+		echo '<div class="woocommerce-info ses-hire-notice">Prices shown are day rates and a guide only. Send your hire list and our team will confirm availability and send a quote, usually within a few hours on business days. No payment is taken now.</div>';
+	}
+
+	/* ---------- Checkout fields ---------- */
+
+	public function register_block_fields(): void {
+		if ( ! function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
+			return;
+		}
+		$fields = array(
+			self::FIELD_START => 'Hire start date (DD/MM/YYYY)',
+			self::FIELD_END   => 'Hire end date (DD/MM/YYYY)',
+			self::FIELD_VENUE => 'Event venue or suburb',
+		);
+		foreach ( $fields as $id => $label ) {
+			woocommerce_register_additional_checkout_field(
+				array(
+					'id'       => $id,
+					'label'    => $label,
+					'location' => 'order',
+					'type'     => 'text',
+					'required' => true,
+				)
+			);
+		}
+	}
+
+	public function validate_block_field( WP_Error $errors, $key, $value ): void {
+		if ( in_array( $key, array( self::FIELD_START, self::FIELD_END ), true ) && null === self::parse_date( (string) $value ) ) {
+			$errors->add( 'ses_bad_date', 'Please enter hire dates as DD/MM/YYYY.' );
+		}
+	}
+
+	public function classic_fields( $checkout ): void {
+		echo '<div class="ses-hire-fields"><h3>Hire details</h3>';
+		woocommerce_form_field(
+			'ses_hire_start',
+			array(
+				'type'     => 'date',
+				'label'    => 'Hire start date',
+				'required' => true,
+			),
+			$checkout->get_value( 'ses_hire_start' )
+		);
+		woocommerce_form_field(
+			'ses_hire_end',
+			array(
+				'type'     => 'date',
+				'label'    => 'Hire end date',
+				'required' => true,
+			),
+			$checkout->get_value( 'ses_hire_end' )
+		);
+		woocommerce_form_field(
+			'ses_venue',
+			array(
+				'type'     => 'text',
+				'label'    => 'Event venue or suburb',
+				'required' => true,
+			),
+			$checkout->get_value( 'ses_venue' )
+		);
+		echo '</div>';
+	}
+
+	public function classic_validate(): void {
+		// phpcs:disable WordPress.Security.NonceVerification -- WooCommerce verifies the checkout nonce.
+		$start = self::parse_date( sanitize_text_field( wp_unslash( $_POST['ses_hire_start'] ?? '' ) ) );
+		$end   = self::parse_date( sanitize_text_field( wp_unslash( $_POST['ses_hire_end'] ?? '' ) ) );
+		$venue = sanitize_text_field( wp_unslash( $_POST['ses_venue'] ?? '' ) );
+		// phpcs:enable
+		if ( ! $start || ! $end ) {
+			wc_add_notice( 'Please enter your hire start and end dates.', 'error' );
+		} elseif ( $end < $start ) {
+			wc_add_notice( 'The hire end date must be on or after the start date.', 'error' );
+		}
+		if ( '' === $venue ) {
+			wc_add_notice( 'Please enter the event venue or suburb.', 'error' );
+		}
+	}
+
+	public function classic_save( WC_Order $order, $data ): void {
+		// phpcs:disable WordPress.Security.NonceVerification -- WooCommerce verifies the checkout nonce.
+		foreach ( array( 'ses_hire_start', 'ses_hire_end', 'ses_venue' ) as $key ) {
+			if ( isset( $_POST[ $key ] ) ) {
+				$order->update_meta_data( '_' . $key, sanitize_text_field( wp_unslash( $_POST[ $key ] ) ) );
+			}
+		}
+		// phpcs:enable
+	}
+
+	/**
+	 * Hire details from an order, whichever checkout collected them.
+	 *
+	 * @return array{start:?DateTimeImmutable,end:?DateTimeImmutable,venue:string}
+	 */
+	public static function hire_details( WC_Order $order ): array {
+		$get = static function ( string $classic, string $block ) use ( $order ): string {
+			$value = (string) $order->get_meta( '_' . $classic );
+			if ( '' === $value ) {
+				$value = (string) $order->get_meta( '_wc_other/' . $block );
+			}
+			return trim( $value );
+		};
+		return array(
+			'start' => self::parse_date( $get( 'ses_hire_start', self::FIELD_START ) ),
+			'end'   => self::parse_date( $get( 'ses_hire_end', self::FIELD_END ) ),
+			'venue' => $get( 'ses_venue', self::FIELD_VENUE ),
+		);
+	}
+
+	/** Accepts DD/MM/YYYY, D/M/YYYY, DD-MM-YYYY or YYYY-MM-DD. */
+	public static function parse_date( string $value ): ?DateTimeImmutable {
+		$value = trim( $value );
+		$tz    = wp_timezone();
+		if ( preg_match( '~^(\d{4})-(\d{1,2})-(\d{1,2})$~', $value, $m ) ) {
+			[ , $y, $mo, $d ] = $m;
+		} elseif ( preg_match( '~^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$~', $value, $m ) ) {
+			[ , $d, $mo, $y ] = $m;
+		} else {
+			return null;
+		}
+		if ( ! checkdate( (int) $mo, (int) $d, (int) $y ) ) {
+			return null;
+		}
+		return new DateTimeImmutable( sprintf( '%04d-%02d-%02d 00:00:00', $y, $mo, $d ), $tz );
+	}
+
+	/* ---------- Product edit screen ---------- */
+
+	public function product_field(): void {
+		global $product_object;
+		$rentman_id = $product_object instanceof WC_Product ? (string) $product_object->get_meta( SES_RC_Sync::META_ID ) : '';
+		$from_rm    = $product_object instanceof WC_Product ? (string) $product_object->get_meta( SES_RC_Sync::META_MODE_RENTMAN ) : '';
+
+		echo '<div class="options_group">';
+		woocommerce_wp_select(
+			array(
+				'id'          => SES_RC_Sync::META_MODE_OVERRIDE,
+				'value'       => $product_object instanceof WC_Product ? (string) $product_object->get_meta( SES_RC_Sync::META_MODE_OVERRIDE ) : '',
+				'label'       => 'Website pricing',
+				'options'     => array(
+					''        => 'Use Rentman setting' . ( '' !== $from_rm ? ' (currently: ' . ( 'request' === $from_rm ? 'price on request' : 'show price' ) . ')' : '' ),
+					'show'    => 'Always show price',
+					'request' => 'Always price on request',
+				),
+				'desc_tip'    => true,
+				'description' => 'Price on request hides the price and shows a "Request a price" button, e.g. for gear that needs training.',
+			)
+		);
+		woocommerce_wp_checkbox(
+			array(
+				'id'          => SES_RC_Sync::META_KEEP,
+				'value'       => $product_object instanceof WC_Product ? (string) $product_object->get_meta( SES_RC_Sync::META_KEEP ) : '',
+				'label'       => 'Keep website text',
+				'description' => 'Rentman sync leaves this product\'s descriptions, SEO text and photo alone (price, name and category still update).',
+			)
+		);
+		if ( '' !== $rentman_id ) {
+			echo '<p class="form-field"><label>Rentman ID</label><span>' . esc_html( $rentman_id ) . ' (synced from Rentman: name, price and category update on each sync; descriptions and photo too unless "Keep website text" is ticked)</span></p>';
+		}
+		echo '</div>';
+	}
+
+	public function product_save( WC_Product $product ): void {
+		// phpcs:ignore WordPress.Security.NonceVerification -- WooCommerce verifies the product nonce.
+		$value = sanitize_key( wp_unslash( $_POST[ SES_RC_Sync::META_MODE_OVERRIDE ] ?? '' ) );
+		$product->update_meta_data( SES_RC_Sync::META_MODE_OVERRIDE, in_array( $value, array( 'show', 'request' ), true ) ? $value : '' );
+		// phpcs:ignore WordPress.Security.NonceVerification -- WooCommerce verifies the product nonce.
+		$product->update_meta_data( SES_RC_Sync::META_KEEP, isset( $_POST[ SES_RC_Sync::META_KEEP ] ) ? 'yes' : 'no' );
+	}
+}

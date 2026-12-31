@@ -1,0 +1,278 @@
+<?php
+/**
+ * Admin page: WooCommerce > Rentman Connect.
+ * Token status, connection test, sync, and settings (test mode on by default).
+ */
+
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+class SES_RC_Admin {
+
+	const SLUG = 'ses-rentman-connect';
+
+	private SES_RC_API $api;
+	private ?SES_RC_Sync $sync;
+
+	public function __construct( SES_RC_API $api, ?SES_RC_Sync $sync = null ) {
+		$this->api  = $api;
+		$this->sync = $sync;
+	}
+
+	public function register(): void {
+		add_action( 'admin_menu', array( $this, 'add_menu' ) );
+		add_action( 'admin_post_ses_rc_test_connection', array( $this, 'handle_test' ) );
+		add_action( 'admin_post_ses_rc_sync_now', array( $this, 'handle_sync' ) );
+		add_action( 'admin_post_ses_rc_preview', array( $this, 'handle_preview' ) );
+		add_action( 'admin_post_ses_rc_save_settings', array( $this, 'handle_settings' ) );
+	}
+
+	/** WooCommerce adds manage_woocommerce; before it is installed, fall back to admins. */
+	private function capability(): string {
+		return class_exists( 'WooCommerce' ) ? 'manage_woocommerce' : 'manage_options';
+	}
+
+	private function page_url(): string {
+		return admin_url( ( class_exists( 'WooCommerce' ) ? 'admin.php' : 'tools.php' ) . '?page=' . self::SLUG );
+	}
+
+	public function add_menu(): void {
+		$parent = class_exists( 'WooCommerce' ) ? 'woocommerce' : 'tools.php';
+		add_submenu_page( $parent, 'Rentman Connect', 'Rentman Connect', $this->capability(), self::SLUG, array( $this, 'render' ) );
+	}
+
+	private function form_start( string $action ): void {
+		echo '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '">';
+		echo '<input type="hidden" name="action" value="' . esc_attr( $action ) . '">';
+		wp_nonce_field( $action );
+	}
+
+	public function render(): void {
+		if ( ! current_user_can( $this->capability() ) ) {
+			return;
+		}
+
+		$key    = 'ses_rc_result_' . get_current_user_id();
+		$result = get_transient( $key );
+		delete_transient( $key );
+		$settings = SES_RC_Settings::all();
+		$status   = SES_RC_Sync::status();
+		$has_tok  = $this->api->has_token();
+		$has_woo  = class_exists( 'WooCommerce' );
+		?>
+		<div class="wrap">
+			<h1>Rentman Connect <span style="font-size:13px;color:#666;">v<?php echo esc_html( SES_RC_VERSION ); ?></span></h1>
+
+			<?php if ( is_array( $result ) ) : ?>
+				<div class="notice <?php echo $result['ok'] ? 'notice-success' : 'notice-error'; ?>" style="padding:10px 12px;">
+					<?php foreach ( $result['lines'] as $line ) : ?>
+						<p style="margin:4px 0;"><?php echo esc_html( $line ); ?></p>
+					<?php endforeach; ?>
+				</div>
+			<?php endif; ?>
+
+			<?php if ( ! $has_woo ) : ?>
+				<div class="notice notice-warning"><p>WooCommerce isn't active. Install and activate it before syncing products.</p></div>
+			<?php endif; ?>
+
+			<h2>1. API token</h2>
+			<?php if ( $has_tok ) : ?>
+				<p><span style="color:#0BA14B;font-weight:600;">&#10003; Token found in wp-config.php.</span> (It is never shown here.)</p>
+			<?php else : ?>
+				<p><span style="color:#b32d2e;font-weight:600;">&#10007; No token found.</span>
+				Add this line to <code>wp-config.php</code>, above &ldquo;That's all, stop editing&rdquo;:</p>
+				<pre style="background:#f6f7f7;padding:8px;display:inline-block;">define( 'SES_RENTMAN_TOKEN', 'paste-token-here' );</pre>
+			<?php endif; ?>
+
+			<h2>2. Test connection</h2>
+			<p>Reads from Rentman only. Counts equipment and &ldquo;In webshop&rdquo; items, and lists the field names Rentman sends (so the pricing field can be picked below).</p>
+			<?php
+			$this->form_start( 'ses_rc_test_connection' );
+			submit_button( 'Test connection', 'secondary', 'submit', false, $has_tok ? array() : array( 'disabled' => 'disabled' ) );
+			echo '</form>';
+			?>
+
+			<h2>3. Product sync</h2>
+			<p>Copies every Rentman item with &ldquo;In webshop&rdquo; = Yes into WooCommerce: name, day rate, descriptions, category (Rentman folder), featured flag, SEO fields and photo. Runs every 6 hours. Items switched off in Rentman are set to Draft, never deleted. Nothing is written to Rentman.</p>
+			<?php if ( $status ) : ?>
+				<p>
+					<strong>Last sync:</strong>
+					<?php echo esc_html( ucfirst( (string) ( $status['state'] ?? 'unknown' ) ) ); ?>
+					<?php if ( ! empty( $status['started'] ) ) : ?>
+						&middot; started <?php echo esc_html( wp_date( 'j M Y g:i a', (int) $status['started'] ) ); ?>
+					<?php endif; ?>
+					<?php if ( isset( $status['total'] ) ) : ?>
+						&middot; <?php echo (int) $status['total']; ?> items, <?php echo (int) ( $status['created'] ?? 0 ); ?> created, <?php echo (int) ( $status['updated'] ?? 0 ); ?> updated, <?php echo (int) ( $status['hidden'] ?? 0 ); ?> set to draft
+					<?php endif; ?>
+				</p>
+				<?php if ( ! empty( $status['errors'] ) ) : ?>
+					<details><summary><?php echo count( $status['errors'] ); ?> problem(s)</summary><ul style="list-style:disc;padding-left:20px;">
+						<?php foreach ( $status['errors'] as $error ) : ?>
+							<li><?php echo esc_html( $error ); ?></li>
+						<?php endforeach; ?>
+					</ul></details>
+				<?php endif; ?>
+			<?php endif; ?>
+			<?php
+			$preview = get_option( SES_RC_Sync::PREVIEW_OPTION );
+			$this->form_start( 'ses_rc_preview' );
+			submit_button( 'Preview sync', 'secondary', 'submit', false, ( $has_tok && $has_woo ) ? array() : array( 'disabled' => 'disabled' ) );
+			echo ' <span class="description">Shows which website product each Rentman item would update, and which would be new. Changes nothing.</span></form>';
+			if ( is_array( $preview ) && ! empty( $preview['rows'] ) ) {
+				$counts = array_count_values( array_column( $preview['rows'], 'match' ) );
+				echo '<p><strong>Preview ' . esc_html( wp_date( 'j M Y g:i a', (int) $preview['time'] ) ) . ':</strong> ';
+				echo (int) ( $counts['id'] ?? 0 ) . ' linked, ' . (int) ( $counts['sku'] ?? 0 ) . ' matched by SKU, ' . (int) ( $counts['name'] ?? 0 ) . ' matched by name, ' . (int) ( $counts['new'] ?? 0 ) . ' new.</p>';
+				echo '<details><summary>Show list</summary><table class="widefat striped" style="max-width:900px;"><thead><tr><th>Rentman item</th><th>Code</th><th>Match</th><th>Website product</th></tr></thead><tbody>';
+				foreach ( $preview['rows'] as $row ) {
+					echo '<tr><td>' . esc_html( $row['name'] ) . ' (#' . (int) $row['rentman_id'] . ')</td><td>' . esc_html( $row['code'] ) . '</td><td>' . esc_html( 'new' === $row['match'] ? 'New product' : 'By ' . $row['match'] ) . '</td><td>';
+					echo $row['product_id'] ? '<a href="' . esc_url( get_edit_post_link( (int) $row['product_id'] ) ) . '">' . esc_html( $row['product_name'] ) . '</a>' : '&ndash;';
+					echo '</td></tr>';
+				}
+				echo '</tbody></table></details>';
+			}
+			$this->form_start( 'ses_rc_sync_now' );
+			submit_button( 'Sync now', 'primary', 'submit', false, ( $has_tok && $has_woo ) ? array() : array( 'disabled' => 'disabled' ) );
+			echo ' <span class="description">Runs in the background; refresh this page after a minute or two.</span></form>';
+			?>
+
+			<h2>4. Settings</h2>
+			<?php $this->form_start( 'ses_rc_save_settings' ); ?>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="ses_pricing_field">Rentman pricing field</label></th>
+						<td>
+							<input name="pricing_field" id="ses_pricing_field" type="text" class="regular-text" value="<?php echo esc_attr( $settings['pricing_field'] ); ?>" placeholder="e.g. custom_3">
+							<p class="description">The key of the Rentman custom field that says &ldquo;Show price&rdquo; or &ldquo;Price on request&rdquo;. Use Test connection to see the keys. Leave blank to show all prices, and set items one by one on the product screen.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_notify_email">Request emails to</label></th>
+						<td>
+							<input name="notify_email" id="ses_notify_email" type="email" class="regular-text" value="<?php echo esc_attr( $settings['notify_email'] ); ?>" placeholder="<?php echo esc_attr( get_option( 'admin_email' ) ); ?>">
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">Send requests to Rentman</th>
+						<td>
+							<label><input name="live_requests" type="checkbox" value="1" <?php checked( 1, (int) $settings['live_requests'] ); ?>>
+							Live: create a project request in Rentman for each hire request</label>
+							<p class="description"><?php echo SES_RC_Settings::live() ? '<strong style="color:#b32d2e;">LIVE: requests go into your real Rentman account.</strong>' : '<strong style="color:#0BA14B;">Test mode:</strong> requests are saved on the order only (see the &ldquo;Rentman request&rdquo; box on each order). Nothing is sent to Rentman.'; ?></p>
+						</td>
+					</tr>
+				</table>
+				<?php submit_button( 'Save settings' ); ?>
+			</form>
+		</div>
+		<?php
+	}
+
+	private function finish( array $result ): void {
+		set_transient( 'ses_rc_result_' . get_current_user_id(), $result, 5 * MINUTE_IN_SECONDS );
+		wp_safe_redirect( $this->page_url() );
+		exit;
+	}
+
+	private function guard( string $action ): void {
+		if ( ! current_user_can( $this->capability() ) ) {
+			wp_die( 'Not allowed.' );
+		}
+		check_admin_referer( $action );
+	}
+
+	public function handle_test(): void {
+		$this->guard( 'ses_rc_test_connection' );
+
+		$start   = microtime( true );
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'in_shop' ) );
+
+		if ( is_wp_error( $records ) ) {
+			$this->finish(
+				array(
+					'ok'    => false,
+					'lines' => array( 'Connection failed.', $records->get_error_message() ),
+				)
+			);
+		}
+
+		$in_shop = array_values( array_filter( $records, static fn( $r ) => ! empty( $r['in_shop'] ) ) );
+		$sample  = array_slice( array_map( static fn( $r ) => (string) ( $r['name'] ?? '' ), $in_shop ), 0, 5 );
+
+		$lines = array(
+			'Connected to Rentman.',
+			sprintf( 'Equipment items in Rentman: %d', count( $records ) ),
+			sprintf( 'Items with "In webshop" = Yes: %d', count( $in_shop ) ),
+		);
+		if ( $records && ! array_key_exists( 'in_shop', $records[0] ) ) {
+			$lines[] = 'Note: Rentman did not return the "in_shop" field. Please send this message to Claude so the field name can be checked.';
+		}
+		if ( $sample ) {
+			$lines[] = 'First few webshop items: ' . implode( ', ', $sample );
+		}
+
+		// Field names on one full webshop item, to confirm what the sync reads.
+		if ( $in_shop ) {
+			$full = $this->api->get_one( '/equipment/' . (int) $in_shop[0]['id'] );
+			if ( ! is_wp_error( $full ) && $full ) {
+				$lines[] = 'Fields Rentman sends: ' . implode( ', ', array_keys( $full ) );
+				if ( is_array( $full['custom'] ?? null ) && $full['custom'] ) {
+					$custom = array();
+					foreach ( $full['custom'] as $k => $v ) {
+						$custom[] = $k . ' = ' . ( is_scalar( $v ) ? (string) $v : wp_json_encode( $v ) );
+					}
+					$lines[] = 'Custom fields on "' . ( $full['name'] ?? '' ) . '": ' . implode( '; ', $custom );
+				}
+			}
+		}
+
+		$lines[] = sprintf( 'Took %.1f seconds.', microtime( true ) - $start );
+		$this->finish(
+			array(
+				'ok'    => true,
+				'lines' => $lines,
+			)
+		);
+	}
+
+	public function handle_sync(): void {
+		$this->guard( 'ses_rc_sync_now' );
+		$ok = $this->sync && $this->sync->queue_now();
+		$this->finish(
+			array(
+				'ok'    => $ok,
+				'lines' => array( $ok ? 'Sync queued. It runs in the background; refresh this page in a minute or two.' : 'Could not queue the sync. Is WooCommerce active?' ),
+			)
+		);
+	}
+
+	public function handle_preview(): void {
+		$this->guard( 'ses_rc_preview' );
+		$rows = $this->sync ? $this->sync->preview() : new WP_Error( 'ses_rc_no_woo', 'WooCommerce is not active.' );
+		if ( is_wp_error( $rows ) ) {
+			$this->finish(
+				array(
+					'ok'    => false,
+					'lines' => array( 'Preview failed: ' . $rows->get_error_message() ),
+				)
+			);
+		}
+		$this->finish(
+			array(
+				'ok'    => true,
+				'lines' => array( sprintf( 'Preview ready: %d webshop items checked. Nothing was changed. See the list under Product sync.', count( $rows ) ) ),
+			)
+		);
+	}
+
+	public function handle_settings(): void {
+		$this->guard( 'ses_rc_save_settings' );
+		// phpcs:ignore WordPress.Security.NonceVerification -- checked in guard().
+		SES_RC_Settings::save( wp_unslash( $_POST ) );
+		$this->finish(
+			array(
+				'ok'    => true,
+				'lines' => array( 'Settings saved.' . ( SES_RC_Settings::live() ? ' Requests will now be sent to Rentman.' : ' Test mode: nothing is sent to Rentman.' ) ),
+			)
+		);
+	}
+}
