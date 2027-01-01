@@ -125,7 +125,14 @@
 			input.focus();
 		}
 	};
+	const addTermsLink = () => {
+		const row = document.querySelector( '.wc-block-checkout input[type="checkbox"][id$="ses-terms"]' )?.closest( '.wc-block-components-checkbox' );
+		if ( row && window.sesRcCart?.terms && ! row.nextElementSibling?.matches( '.ses-terms-link' ) ) {
+			row.after( Object.assign( document.createElement( 'a' ), { className: 'ses-terms-link', href: window.sesRcCart.terms, target: '_blank', rel: 'noopener', textContent: 'Read the hire terms (opens in a new tab)' } ) );
+		}
+	};
 	const addClear = () => {
+		addTermsLink();
 		Object.entries( clearable ).forEach( ( [ name, label ] ) => {
 			const input = document.querySelector( '.wc-block-checkout input[id$="ses-' + name + '"]' );
 			const row = input?.closest( '.wc-block-components-text-input' );

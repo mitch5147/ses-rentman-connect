@@ -966,6 +966,9 @@ class SES_RC_Guest {
 		if ( $hire['start'] && $hire['end'] ) {
 			$html .= '<p>' . esc_html( $hire['start']->format( 'D j M Y' ) . ' to ' . $hire['end']->format( 'D j M Y' ) . ', ' . $hire['venue'] ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' (<a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '">your map pin</a>)' : '' ) . '</p>';
 		}
+		if ( '' !== SES_RC_Terms::agreed( $order ) && SES_RC_Terms::page() ) {
+			$html .= '<p><a href="' . esc_url( get_permalink( SES_RC_Terms::page() ) ) . '">The hire terms you agreed to</a></p>';
+		}
 		$mailer = WC()->mailer();
 		$mailer->send( $order->get_billing_email(), $subject . ' (#' . $order->get_order_number() . ')', $mailer->wrap_message( $subject, $html ), "Content-Type: text/html\r\nReply-To: " . SES_RC_Settings::notify_email() . "\r\n" );
 	}

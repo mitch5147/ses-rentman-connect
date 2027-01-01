@@ -457,6 +457,7 @@ class SES_RC_Staff {
 		$html .= '<div class="l"><b>Total</b><b>' . esc_html( self::money( $order->get_total() ) ) . '</b></div>';
 		$gst   = SES_RC_Shop::gst( $order->get_total() );
 		$html .= $gst > 0 ? '<div class="l"><span>GST (10%), included</span><span>' . esc_html( self::money( $gst ) ) . '</span></div>' : '';
+		$html .= '' !== SES_RC_Terms::agreed( $order ) ? '<div class="l"><span>' . esc_html( SES_RC_Terms::agreed( $order ) ) . '</span></div>' : '';
 		if ( abs( $b['owed'] ) >= 0.01 ) {
 			$html .= '<div class="l"><span>Paid</span><b>' . esc_html( self::money( (float) $order->get_total() - $b['owed'] ) ) . '</b></div>';
 			$html .= '<div class="l"><b>' . ( $b['owed'] > 0 ? 'To collect' : 'To refund' ) . '</b>' . self::pill( array( 'amb', self::money( abs( $b['owed'] ) ) ) ) . '</div>';

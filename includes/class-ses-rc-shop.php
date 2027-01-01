@@ -120,7 +120,7 @@ class SES_RC_Shop {
 			return;
 		}
 		wp_enqueue_script( 'ses-rc-cart', plugins_url( 'assets/cart.js', SES_RC_DIR . 'ses-rentman-connect.php' ), array( 'wp-api-fetch', 'wp-data', 'wp-element', 'wp-plugins', 'wc-blocks-checkout', 'wc-blocks-data-store' ), SES_RC_VERSION, true );
-		wp_add_inline_script( 'ses-rc-cart', 'window.sesRcCart=' . wp_json_encode( array( 'gst' => SES_RC_Settings::add_gst() ) ) . ';', 'before' );
+		wp_add_inline_script( 'ses-rc-cart', 'window.sesRcCart=' . wp_json_encode( array( 'gst' => SES_RC_Settings::add_gst(), 'terms' => SES_RC_Terms::page() ? get_permalink( SES_RC_Terms::page() ) : '' ) ) . ';', 'before' );
 		wp_register_style( 'ses-rc-cart', false, array(), SES_RC_VERSION );
 		wp_enqueue_style( 'ses-rc-cart' );
 		wp_add_inline_style(
@@ -133,6 +133,7 @@ class SES_RC_Shop {
 			. '.wc-block-cart .wc-block-cart-item__remove-link{display:inline-flex!important;width:auto!important;height:auto!important;align-items:center;gap:5px;padding:4px 9px!important;border:1px solid #b32d2e!important;border-radius:4px;color:#b32d2e!important;background:#fff!important;font-size:14px!important;line-height:1.3!important;text-decoration:none!important}'
 			. '.wc-block-cart .wc-block-cart-item__remove-link::after{content:"Remove"}.wc-block-cart .wc-block-cart-item__remove-link svg{flex:none;fill:currentColor;width:20px;height:20px}'
 			. '.ses-clear-list{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0}.ses-clear-list button{padding:9px 14px;border-radius:4px;border:1px solid #888;background:#fff!important;color:#222!important;font-size:15px;cursor:pointer;box-shadow:none}.ses-clear-list .ses-clear-yes{background:#b32d2e!important;border-color:#b32d2e;color:#fff!important}'
+			. '.ses-terms-link{display:inline-block;margin:4px 0 0 36px;font-size:15px!important;color:#231F20;text-decoration:underline}'
 			. '.ses-on-request .wc-block-components-product-price,.ses-on-request .wc-block-cart-item__total,.ses-on-request .wc-block-components-order-summary-item__total-price,'
 			. '.wc-block-components-order-summary-item.ses-on-request>.screen-reader-text,'
 			. '.ses-all-on-request .wc-block-components-totals-item__value,'
