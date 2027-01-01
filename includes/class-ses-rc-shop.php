@@ -25,6 +25,10 @@ class SES_RC_Shop {
 		add_filter( 'woocommerce_cart_item_price', array( $this, 'cart_item_price' ), 20, 2 );
 		add_filter( 'woocommerce_cart_item_subtotal', array( $this, 'cart_item_price' ), 20, 2 );
 		add_action( 'woocommerce_before_calculate_totals', array( $this, 'zero_request_items' ), 20 );
+		add_filter( 'woocommerce_get_item_data', array( $this, 'on_request_line' ), 10, 2 );
+		add_action( 'wp_enqueue_scripts', array( $this, 'cart_script' ), 20 );
+		add_filter( 'woocommerce_order_formatted_line_subtotal', array( $this, 'order_line_price' ), 20, 2 );
+		add_filter( 'woocommerce_get_formatted_order_total', array( $this, 'order_total' ), 20, 2 );
 
 		// Request wording.
 		// Whether a card is needed (guests only) is decided in class-ses-rc-guest.php.
@@ -95,6 +99,50 @@ class SES_RC_Shop {
 				$item['data']->set_price( 0 );
 			}
 		}
+	}
+
+	/** The block cart and checkout can't swap a price for words, so the words go under the item and cart.js hides the $0.00. */
+	public function on_request_line( $data, $item ) {
+		if ( 'request' === self::mode( $item['data'] ?? null ) ) {
+			$data[] = array(
+				'key'   => 'Price',
+				'value' => 'On request',
+			);
+		}
+		return $data;
+	}
+
+	public function cart_script(): void {
+		if ( ! is_cart() && ( ! is_checkout() || is_wc_endpoint_url() ) ) {
+			return;
+		}
+		wp_enqueue_script( 'ses-rc-cart', plugins_url( 'assets/cart.js', SES_RC_DIR . 'ses-rentman-connect.php' ), array( 'wp-data', 'wc-blocks-checkout', 'wc-blocks-data-store' ), SES_RC_VERSION, true );
+		wp_register_style( 'ses-rc-cart', false, array(), SES_RC_VERSION );
+		wp_enqueue_style( 'ses-rc-cart' );
+		wp_add_inline_style(
+			'ses-rc-cart',
+			'.ses-on-request .wc-block-components-product-price,.ses-on-request .wc-block-cart-item__total,.ses-on-request .wc-block-components-order-summary-item__total-price,'
+			. '.wc-block-components-order-summary-item.ses-on-request>.screen-reader-text,'
+			. '.ses-all-on-request .wc-block-components-totals-item__value,'
+			. '.ses-all-on-request .wc-block-components-totals-wrapper:has(>.wc-block-components-totals-item:not(.wc-block-components-totals-footer-item)){display:none!important}'
+		);
+	}
+
+	/** Emails and order pages: no $0.00 for gear we haven't priced yet. */
+	public function order_line_price( $html, $item ) {
+		return $item instanceof WC_Order_Item_Product && (float) $item->get_total() <= 0 && 'request' === self::mode( $item->get_product() ) ? 'Price on request' : $html;
+	}
+
+	public function order_total( $html, $order ) {
+		if ( is_admin() || (float) $order->get_total() > 0 ) {
+			return $html;
+		}
+		foreach ( $order->get_items() as $item ) {
+			if ( 'request' === self::mode( $item->get_product() ) ) {
+				return 'To be confirmed';
+			}
+		}
+		return $html;
 	}
 
 	public function notice(): void {

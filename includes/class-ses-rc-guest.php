@@ -208,7 +208,7 @@ class SES_RC_Guest {
 	}
 
 	public function price_for_dates( $cart ): void {
-		if ( ! self::is_guest() ) {
+		if ( ! WC()->session ) {
 			return;
 		}
 		$days = self::current_days() ?? 1;
@@ -223,7 +223,7 @@ class SES_RC_Guest {
 	}
 
 	public function show_days( $data, $item ) {
-		if ( self::is_guest() && 'request' !== SES_RC_Shop::mode( $item['data'] ?? null ) ) {
+		if ( WC()->session && 'request' !== SES_RC_Shop::mode( $item['data'] ?? null ) ) {
 			$days   = self::current_days();
 			$data[] = array(
 				'key'   => 'Hire',
