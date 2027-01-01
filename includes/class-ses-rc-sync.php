@@ -477,6 +477,13 @@ class SES_RC_Sync {
 
 		$product->save();
 
+		// WooCommerce only rewrites the active price when the day rate changes. A save cut off mid-way once left
+		// a product with a day rate but no active price, so make sure they match.
+		if ( (string) get_post_meta( $product->get_id(), '_price', true ) !== (string) $product->get_regular_price() ) {
+			update_post_meta( $product->get_id(), '_price', $product->get_regular_price() );
+			wc_delete_product_transients( $product->get_id() );
+		}
+
 		if ( ! $keep ) {
 			$this->sync_image( $product, $record['image'] ?? null );
 		}
@@ -744,6 +751,25 @@ class SES_RC_Sync {
 			return;
 		}
 
+		// A photo already saved by a cut-off earlier try: reuse it instead of downloading a second copy.
+		$existing = get_posts(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'post_parent'    => $product->get_id(),
+				'meta_key'       => '_ses_rentman_file', // phpcs:ignore WordPress.DB.SlowDBQuery
+				'meta_value'     => (string) $file_id, // phpcs:ignore WordPress.DB.SlowDBQuery
+				'fields'         => 'ids',
+				'posts_per_page' => 1,
+			)
+		);
+		if ( $existing ) {
+			$product->set_image_id( (int) $existing[0] );
+			$product->update_meta_data( self::META_IMAGE_REF, (string) $file_id );
+			$product->save();
+			return;
+		}
+
 		require_once ABSPATH . 'wp-admin/includes/media.php';
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
@@ -770,6 +796,7 @@ class SES_RC_Sync {
 			return;
 		}
 
+		update_post_meta( $attach, '_ses_rentman_file', (string) $file_id );
 		$product->set_image_id( $attach );
 		$product->update_meta_data( self::META_IMAGE_REF, (string) $file_id );
 		$product->save();
