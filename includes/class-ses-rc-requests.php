@@ -101,6 +101,10 @@ class SES_RC_Requests {
 			$lines[] = $line;
 		}
 
+		$abn = $order->get_customer_id() ? (string) get_user_meta( $order->get_customer_id(), SES_RC_Accounts::META_ABN, true ) : '';
+		if ( '' !== $abn ) {
+			$remark[] = 'ABN: ' . $abn;
+		}
 		if ( '' !== $order->get_customer_note() ) {
 			$remark[] = 'Customer notes: ' . $order->get_customer_note();
 		}

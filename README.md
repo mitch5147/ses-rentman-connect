@@ -4,6 +4,7 @@ WordPress plugin that connects a WooCommerce hire shop to [Rentman](https://rent
 
 - Syncs Rentman equipment marked "In webshop" into WooCommerce products (preview first, never deletes).
 - Turns the cart into a hire list: hire dates and venue at checkout, no payment.
+- Asks customers to create an account, with their contact details, before checkout (see below).
 - Sends each hire request to Rentman as a project request (test mode by default).
 - Updates itself from this repository's releases.
 
@@ -16,3 +17,7 @@ define( 'SES_RENTMAN_TOKEN', 'your-token' );
 Token permissions needed: Equipment (read), Generic (read), Files (read), Requests (read and write), Financial prices.
 
 Install: download `ses-rentman-connect.zip` from the latest release, then Plugins > Add New > Upload Plugin.
+
+## Accounts before booking
+
+Switch these on when setting up a site (WooCommerce > Settings > Accounts & Privacy): account creation on the My account page, and customers choosing their own password. Set the checkout block's Company field to optional, otherwise checkout clears the company name given at sign-up.
