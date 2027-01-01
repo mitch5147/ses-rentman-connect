@@ -163,7 +163,7 @@ class SES_RC_My_Details {
 		$jobs  = array();
 		foreach ( $orders as $order ) {
 			$request = (string) $order->get_meta( SES_RC_Requests::META_REQUEST_ID );
-			$job     = (string) $order->get_meta( SES_RC_Watch::META_PROJECT );
+			$job     = SES_RC_Watch::job_number( $order );
 			if ( '' !== $request || '' !== $job ) {
 				$jobs[] = 'Website booking ' . $order->get_order_number() . ( '' !== $request ? ', Rentman request ' . $request : '' ) . ( '' !== $job ? ', Rentman job ' . $job : '' );
 			}

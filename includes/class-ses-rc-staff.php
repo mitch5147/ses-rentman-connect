@@ -26,9 +26,11 @@ class SES_RC_Staff {
 	const MAX_ORDERS   = 500;
 
 	private SES_RC_Guest $guest;
+	private SES_RC_Job_Info $job_info;
 
-	public function __construct( SES_RC_Guest $guest ) {
-		$this->guest = $guest;
+	public function __construct( SES_RC_Guest $guest, SES_RC_Job_Info $job_info ) {
+		$this->guest    = $guest;
+		$this->job_info = $job_info;
 	}
 
 	public function register(): void {
@@ -247,6 +249,84 @@ class SES_RC_Staff {
 		}
 		$more = count( $list ) - 3;
 		return implode( ', ', array_slice( $list, 0, 3 ) ) . ( $more > 0 ? ' and ' . $more . ' more' : '' );
+	}
+
+	/* ---------- Numbers to match a booking with Rentman ---------- */
+
+	/** Under a booking in the list. */
+	private static function ids( array $b ): string {
+		$order   = $b['order'];
+		$number  = SES_RC_Job_Info::number( $order );
+		$request = (string) $order->get_meta( SES_RC_Requests::META_REQUEST_ID );
+		$out     = array();
+		if ( '' !== $number ) {
+			$out[]    = 'Rentman project <b>' . esc_html( $number ) . '</b>';
+			$invoices = SES_RC_Job_Info::invoices( $order );
+			if ( null !== $invoices ) {
+				$out[] = '' !== $invoices ? 'Invoice <b>' . esc_html( $invoices ) . '</b>' : 'No invoice yet';
+			}
+		} elseif ( '' !== $request ) {
+			$out[] = 'Rentman request <b>' . esc_html( $request ) . '</b>';
+		}
+		$out[] = 'Website booking <b>' . esc_html( $order->get_order_number() ) . '</b>';
+		if ( '' !== $b['venue'] ) {
+			$out[] = esc_html( $b['venue'] );
+		}
+		return '<span class="ids">' . implode( ' · ', $out ) . '</span>';
+	}
+
+	/** On the "are you sure?" box, so staff can see it is the right one before money moves. */
+	private static function check( array $b ): string {
+		$info = SES_RC_Job_Info::get( $b['order'] );
+		$rows = array(
+			'Rentman project' => $info['number'],
+			'Project name'    => $info['name'],
+			'Invoice'         => (string) SES_RC_Job_Info::invoices( $b['order'] ),
+			'Website booking' => $b['order']->get_order_number(),
+			'Hire date'       => self::dates( $b ),
+		);
+		$html = '';
+		foreach ( array_filter( $rows, 'strlen' ) as $label => $value ) {
+			$html .= '<div class="l"><span>' . esc_html( $label ) . '</span><b class="v">' . esc_html( $value ) . '</b></div>';
+		}
+		return '<div class="chk">' . $html . '</div>';
+	}
+
+	/** At the top of one booking. */
+	private static function numbers( array $b ): string {
+		$order    = $b['order'];
+		$info     = SES_RC_Job_Info::get( $order );
+		$has_job  = (int) $order->get_meta( SES_RC_Watch::META_PROJECT ) > 0;
+		$request  = (string) $order->get_meta( SES_RC_Requests::META_REQUEST_ID );
+		$invoices = SES_RC_Job_Info::invoices( $order );
+		$waiting  = 'Couldn\'t reach Rentman';
+		$rows     = array();
+		if ( $has_job ) {
+			$rows['Rentman project'] = '' !== $info['number'] ? $info['number'] : $waiting;
+			if ( '' !== $info['name'] ) {
+				$rows['Project name'] = $info['name'];
+			}
+			if ( null === $invoices ) {
+				$rows['Invoice'] = 'Needs a new Rentman key';
+			} else {
+				$rows['Invoice'] = '' !== $invoices ? $invoices : ( '' !== $info['number'] ? 'None yet' : $waiting );
+			}
+		} elseif ( '' !== $request ) {
+			$rows['Rentman project'] = 'Not seen yet';
+			$rows['Rentman request'] = $request;
+		}
+		$rows['Website booking'] = $order->get_order_number();
+		if ( $order->get_date_created() ) {
+			$rows['Booked on'] = wp_date( 'D j M Y, g:ia', $order->get_date_created()->getTimestamp() );
+		}
+		$html = '';
+		foreach ( $rows as $label => $value ) {
+			$html .= '<div class="l"><span>' . esc_html( $label ) . '</span><b class="v">' . esc_html( $value ) . '</b></div>';
+		}
+		if ( $has_job && ! $info['ok'] && '' !== $info['number'] ) {
+			$html .= '<p class="s">Rentman didn\'t answer just now, so the project and invoice may be out of date.</p>';
+		}
+		return '<div class="c">' . $html . '</div>';
 	}
 
 	/* ---------- Buttons ---------- */
@@ -482,7 +562,9 @@ class SES_RC_Staff {
 	}
 
 	private function show_list( bool $past ): void {
-		$all  = array_map( array( self::class, 'look' ), self::bookings() );
+		$orders = self::bookings();
+		$this->job_info->for_list( $orders );
+		$all  = array_map( array( self::class, 'look' ), $orders );
 		$todo = array_filter( $all, static fn( $b ) => null !== $b['todo'] );
 		$when = static fn( $b ) => $b['start'] ? $b['start']->getTimestamp() : 0;
 		usort( $todo, static fn( $a, $b ) => array( $a['todo']['rank'], $when( $a ) ) <=> array( $b['todo']['rank'], $when( $b ) ) );
@@ -500,7 +582,7 @@ class SES_RC_Staff {
 					? '<a class="btn go" href="' . esc_url( self::url( $b['order'], array( 'ask' => $t['do'] ) ) ) . '">' . esc_html( $step['button'] ) . '</a>'
 					: ( 'rentman' === $t['do'] ? self::rentman_button( $b['order'], 'Check in Rentman' ) : '' );
 				$html  .= '<div class="r n"><div>' . self::pill( array( $t['colour'], $t['label'] ) ) . '</div><div class="w"><a class="name" href="' . esc_url( self::url( $b['order'] ) ) . '">' . esc_html( $b['who'] ) . '</a><div class="s">'
-					. esc_html( self::gear( $b['order'] ) . ', ' . self::dates( $b ) . '. ' . $t['text'] ) . '</div></div><div>' . $button . '</div></div>';
+					. esc_html( self::gear( $b['order'] ) . ', ' . self::dates( $b ) . '. ' . $t['text'] ) . '</div>' . self::ids( $b ) . '</div><div>' . $button . '</div></div>';
 			}
 			$html .= $todo ? '</div>' : '';
 		}
@@ -512,7 +594,7 @@ class SES_RC_Staff {
 			$html .= '<div class="box"><div class="r u hd"><span>Hire date</span><span>Customer</span><span>Gear</span><span class="m">Total</span><span>Booking</span><span>Payment</span></div>';
 			foreach ( $list as $b ) {
 				$html .= '<a class="r u" href="' . esc_url( self::url( $b['order'] ) ) . '"><b>' . esc_html( self::dates( $b ) ) . '</b><span class="name">' . esc_html( $b['who'] ) . '</span><span class="s">' . esc_html( self::gear( $b['order'] ) )
-					. '</span><span class="m">' . esc_html( self::money( $b['order']->get_total() ) ) . '</span><span>' . self::pill( $b['booking'] ) . '</span><span>' . self::pill( $b['payment'] ) . '</span></a>';
+					. '</span><span class="m">' . esc_html( self::money( $b['order']->get_total() ) ) . '</span><span>' . self::pill( $b['booking'] ) . '</span><span class="pay">' . self::pill( $b['payment'] ) . '</span>' . self::ids( $b ) . '</a>';
 			}
 			$html .= '</div>';
 		}
@@ -521,14 +603,17 @@ class SES_RC_Staff {
 	}
 
 	private function show_booking( WC_Order $order, string $ask ): void {
+		if ( SES_RC_Job_Info::stale( $order ) ) {
+			$this->job_info->refresh( $order );
+		}
 		$b    = self::look( $order );
 		$html = '<p class="back"><a href="' . esc_url( self::url() ) . '">All bookings</a></p><div class="one"><h1>' . esc_html( $b['who'] ) . '</h1><p class="s">'
-			. esc_html( implode( ', ', array_filter( array( self::dates( $b ), $b['venue'] ) ) ) . ' · booking ' . $order->get_order_number() ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' · <a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '" target="_blank" rel="noopener">Open map pin</a>' : '' ) . '</p><p class="pills">' . self::pill( $b['booking'] ) . ' ' . self::pill( $b['payment'] ) . '</p>';
+			. esc_html( implode( ', ', array_filter( array( self::dates( $b ), $b['venue'] ) ) ) ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' · <a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '" target="_blank" rel="noopener">Open map pin</a>' : '' ) . '</p><p class="pills">' . self::pill( $b['booking'] ) . ' ' . self::pill( $b['payment'] ) . '</p>';
 		if ( $b['todo'] && 'New booking' !== $b['todo']['label'] ) {
 			$html .= '<p class="say ' . esc_attr( $b['todo']['colour'] ) . '"><b>' . esc_html( $b['todo']['label'] ) . '.</b> ' . esc_html( $b['todo']['text'] ) . '</p>';
 		}
 
-		$html .= '<div class="c">';
+		$html .= self::numbers( $b ) . '<div class="c">';
 		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping' ) ) as $item ) {
 			$qty   = $item->get_quantity() > 1 ? $item->get_quantity() . ' x ' : '';
 			$html .= '<div class="l"><span>' . esc_html( $qty . $item->get_name() ) . '</span><b>' . esc_html( self::money( (float) $item->get_total() + (float) $item->get_total_tax() ) ) . '</b></div>';
@@ -571,9 +656,12 @@ class SES_RC_Staff {
 		}
 		$html .= '' !== $desk ? '<h2>At the desk</h2><div class="c">' . $desk . '</div>' : '';
 
+		// Older notes have Rentman's internal id, which nobody can find in Rentman.
+		$old   = 'Rentman job #' . (int) $order->get_meta( SES_RC_Watch::META_PROJECT ) . ' ';
+		$new   = 'Rentman job #' . SES_RC_Watch::job_number( $order ) . ' ';
 		$html .= '<h2>What happened</h2><div class="c">';
 		foreach ( wc_get_order_notes( array( 'order_id' => $order->get_id(), 'limit' => 30 ) ) as $note ) {
-			$html .= '<div class="l h"><span>' . esc_html( html_entity_decode( wp_strip_all_tags( $note->content ), ENT_QUOTES, 'UTF-8' ) ) . '</span><div class="s">' . esc_html( wp_date( 'D j M, g:ia', $note->date_created->getTimestamp() ) ) . '</div></div>';
+			$html .= '<div class="l h"><span>' . esc_html( str_replace( $old, $new, html_entity_decode( wp_strip_all_tags( $note->content ), ENT_QUOTES, 'UTF-8' ) ) ) . '</span><div class="s">' . esc_html( wp_date( 'D j M, g:ia', $note->date_created->getTimestamp() ) ) . '</div></div>';
 		}
 		$html .= '<div class="l h"><span>' . ( $b['guest'] ? 'Booked as a guest' : 'Booked with an account' ) . '</span><div class="s">' . esc_html( $order->get_date_created() ? wp_date( 'D j M, g:ia', $order->get_date_created()->getTimestamp() ) : '' ) . '</div></div></div>';
 		if ( current_user_can( 'edit_shop_orders' ) ) {
@@ -586,13 +674,13 @@ class SES_RC_Staff {
 		$step  = '' !== $ask ? self::step( $ask, $b, $typed ) : null;
 		if ( $step && isset( $step['most'] ) ) {
 			$wrong = isset( $_GET['amount'] ); // phpcs:ignore WordPress.Security.NonceVerification
-			$html .= '<div class="veil"></div><form class="sure" method="get" action="' . esc_url( self::url() ) . '" role="dialog" aria-labelledby="sure"><h1 id="sure">' . esc_html( $step['ask'] ) . '</h1><p class="s" id="hint">' . esc_html( $step['text'] ) . '</p>'
+			$html .= '<div class="veil"></div><form class="sure" method="get" action="' . esc_url( self::url() ) . '" role="dialog" aria-labelledby="sure"><h1 id="sure">' . esc_html( $step['ask'] ) . '</h1>' . self::check( $b ) . '<p class="s" id="hint">' . esc_html( $step['text'] ) . '</p>'
 				. ( $wrong ? '<p class="say red" role="alert">Type an amount from $0 to ' . esc_html( self::money( $step['most'] ) ) . '.</p>' : '' )
 				. '<input type="hidden" name="booking" value="' . esc_attr( (string) $order->get_id() ) . '"><input type="hidden" name="ask" value="' . esc_attr( $ask ) . '">'
 				. '<label class="sum">$<input name="amount" type="text" inputmode="decimal" autocomplete="off" aria-label="Amount to refund" aria-describedby="hint" value="' . esc_attr( number_format( $step['most'], 2, '.', '' ) ) . '"></label>'
 				. '<button class="btn go" type="submit">Next</button><a class="btn" href="' . esc_url( self::url( $order ) ) . '">Go back</a></form>';
 		} elseif ( $step ) {
-			$html .= '<div class="veil"></div><form class="sure" method="post" action="' . esc_url( self::url( $order ) ) . '" onsubmit="this.querySelector(\'button\').disabled=true" role="dialog" aria-labelledby="sure"><h1 id="sure">' . esc_html( $step['ask'] ) . '</h1><p class="s">' . esc_html( $step['text'] )
+			$html .= '<div class="veil"></div><form class="sure" method="post" action="' . esc_url( self::url( $order ) ) . '" onsubmit="this.querySelector(\'button\').disabled=true" role="dialog" aria-labelledby="sure"><h1 id="sure">' . esc_html( $step['ask'] ) . '</h1>' . self::check( $b ) . '<p class="s">' . esc_html( $step['text'] )
 				. '</p><p class="s">Your name, ' . esc_html( wp_get_current_user()->display_name ) . ', is saved on the booking.</p>'
 				. wp_nonce_field( 'ses_staff_' . $ask . '_' . $order->get_id(), '_wpnonce', false, false )
 				. '<input type="hidden" name="do" value="' . esc_attr( $ask ) . '"><input type="hidden" name="sum" value="' . esc_attr( (string) $step['sum'] ) . '">'
@@ -655,7 +743,7 @@ a{color:#231f20}b,h1,h2{font-weight:600}a:focus-visible,button:focus-visible,sum
 .top{background:#231f20;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px max(32px,calc(50vw - 588px));font-size:15px}.top a{color:#fff;text-decoration:none}.top>a{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:600}.top img{width:36px;height:36px;background:#fff;border-radius:8px}
 main{max-width:1240px;margin:0 auto;padding:28px 32px 48px}h1{font-size:26px;line-height:1.25}h2{font-size:22px;margin-bottom:14px}h2 small{font-weight:400;font-size:16px;color:#62656d;margin-left:8px}
 .box,.c{background:#fff;border:1px solid #dcdfe5;border-radius:12px}.box{overflow:hidden;margin-bottom:32px}.none{padding:22px 20px;color:#62656d}
-.r{display:grid;align-items:center;gap:20px;padding:15px 20px;border-top:1px solid #e9ebef;color:inherit;text-decoration:none}.r:first-child{border:0}.n{grid-template-columns:212px minmax(0,1fr) 232px}.u{grid-template-columns:150px minmax(0,1.1fr) minmax(0,1.5fr) 76px 120px 150px}a.u:hover{background:#fdf5f9}
+.r{display:grid;align-items:center;gap:20px;padding:15px 20px;border-top:1px solid #e9ebef;color:inherit;text-decoration:none}.r:first-child{border:0}.n{grid-template-columns:212px minmax(0,1fr) 232px}.u{grid-template-columns:150px minmax(0,1.1fr) minmax(0,1.5fr) 76px 120px 150px}a.u:hover{background:#fdf5f9}.u{gap:8px 20px}.ids{grid-column:1/-1;display:block;color:#62656d;font-size:14px;overflow-wrap:anywhere}.ids b,.r .ids b{color:#26272b;font-weight:600}.n .ids{margin-top:4px}.v{text-align:right}.chk{background:#f6f7f9;border-radius:10px;padding:4px 14px;margin:14px 0;font-size:15px}.chk .l{padding:7px 0}
 .name{font-weight:600;color:inherit;text-decoration:none;overflow-wrap:anywhere}a.name:hover{text-decoration:underline}.s{color:#62656d;font-size:14.5px}.m{text-align:right;font-weight:600}.hd{color:#62656d;font-size:14px;padding-top:10px;padding-bottom:10px;background:#fafbfc}.hd .m{font-weight:400}
 .p{display:inline-block;padding:4px 11px;border-radius:99px;font-size:14px;font-weight:600;white-space:nowrap}.red{background:#fde4e1;color:#a11d12}.amb{background:#fff0cc;color:#7a4a00}.blu{background:#fde7f1;color:#231f20}.grn{background:#dcf5e5;color:#05662d}.gry{background:#eceef1;color:#4a4d55}
 .btn{display:block;width:100%;text-align:center;border-radius:8px;padding:10px 12px;font-family:inherit;font-size:15px;font-weight:600;line-height:1.4;border:1.5px solid #231f20;color:#231f20;background:#fff;text-decoration:none;cursor:pointer}.go{background:#231f20;color:#fff}.btn:disabled{opacity:.5}
@@ -664,6 +752,6 @@ main{max-width:1240px;margin:0 auto;padding:28px 32px 48px}h1{font-size:26px;lin
 .veil{position:fixed;inset:0;background:#15161ab0}.sure{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:#fff;border-radius:16px;padding:26px 24px}.sure .s{font-size:16px;margin:10px 0}.sure .btn{padding:14px;margin-top:10px}.sum{display:flex;align-items:center;gap:8px;font-size:24px;font-weight:600;margin:16px 0 8px}.sum input{width:100%;font:inherit;padding:8px 12px;border:1.5px solid #8a8d96;border-radius:8px}.sum input:focus-visible{outline:3px solid #0ba14b;outline-offset:2px}
 .sign{max-width:400px;margin:24px auto;background:#fff;border:1px solid #dcdfe5;border-radius:12px;padding:26px 24px}.sign p{margin-top:16px}.sign label{display:block}.sign input[type=text],.sign input[type=password]{width:100%;font:inherit;padding:10px 12px;border:1px solid #8a8d96;border-radius:8px;margin-top:4px}.sign input[type=submit]{width:100%;font-family:inherit;font-size:16px;font-weight:600;line-height:1.4;padding:12px;border:0;border-radius:8px;background:#231f20;color:#fff;cursor:pointer}
 @media(max-width:860px){.top{padding:12px 16px}main{padding:18px 16px 40px}h2{font-size:20px;margin-bottom:10px}.hd{display:none}.box{background:none;border:0;border-radius:0;overflow:visible}.box.none{background:#fff;border:1px solid #dcdfe5;border-radius:12px}
-.r,.r:first-child{background:#fff;border:1px solid #dcdfe5;border-radius:12px;padding:14px;margin-bottom:10px;gap:8px}.n{grid-template-columns:1fr}.u{grid-template-columns:1fr auto}.u .name{grid-row:1;grid-column:1}.u .m{grid-row:1;grid-column:2}.u b{grid-row:2;grid-column:1/-1;font-weight:400}.u .s{grid-column:1/-1}.u span:last-child{text-align:right}
+.r,.r:first-child{background:#fff;border:1px solid #dcdfe5;border-radius:12px;padding:14px;margin-bottom:10px;gap:8px}.n{grid-template-columns:1fr}.u{grid-template-columns:1fr auto}.u .name{grid-row:1;grid-column:1}.u .m{grid-row:1;grid-column:2}.u>b{grid-row:2;grid-column:1/-1;font-weight:400}.u .s{grid-column:1/-1}.u .pay{text-align:right}.u .ids b{font-weight:600}
 .sure{top:auto;bottom:0;left:0;transform:none;width:100%;border-radius:20px 20px 0 0;padding-bottom:30px}}';
 }

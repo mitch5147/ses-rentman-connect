@@ -29,8 +29,8 @@ class SES_RC_API {
 	 *
 	 * @return array|WP_Error Decoded JSON body.
 	 */
-	public function get( string $path_or_url ) {
-		return $this->request( 'GET', $path_or_url );
+	public function get( string $path_or_url, int $timeout = 30 ) {
+		return $this->request( 'GET', $path_or_url, null, $timeout );
 	}
 
 	/**
@@ -47,8 +47,8 @@ class SES_RC_API {
 	 *
 	 * @return array|WP_Error
 	 */
-	public function get_one( string $path ) {
-		$body = $this->get( $path );
+	public function get_one( string $path, int $timeout = 30 ) {
+		$body = $this->get( $path, $timeout );
 		if ( is_wp_error( $body ) ) {
 			return $body;
 		}
@@ -58,7 +58,7 @@ class SES_RC_API {
 	/**
 	 * @return array|WP_Error
 	 */
-	private function request( string $method, string $path_or_url, ?array $data = null ) {
+	private function request( string $method, string $path_or_url, ?array $data = null, int $timeout = 30 ) {
 		if ( ! $this->has_token() ) {
 			return new WP_Error( 'ses_rc_no_token', 'No Rentman token found. Paste one on WooCommerce > Rentman Connect.' );
 		}
@@ -72,7 +72,7 @@ class SES_RC_API {
 
 		$args = array(
 			'method'  => $method,
-			'timeout' => 30,
+			'timeout' => $timeout,
 			'headers' => array(
 				'Authorization' => 'Bearer ' . SES_RC_Token::get(),
 				'Accept'        => 'application/json',

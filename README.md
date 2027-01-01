@@ -14,7 +14,7 @@ The Rentman API token is never stored in this code. Paste it on WooCommerce > Re
 define( 'SES_RENTMAN_TOKEN', 'your-token' );
 ```
 
-Token permissions needed: Equipment (read), Generic (read), Files (read), Requests (read and write), Financial prices.
+Token permissions needed: Equipment (read), Generic (read), Files (read), Requests (read and write), Financial prices. Following Rentman jobs also needs Projects (read) and Project equipment (read). Invoice numbers on the staff page need Finance documents (read).
 
 Install: download `ses-rentman-connect.zip` from the latest release, then Plugins > Add New > Upload Plugin.
 
@@ -55,6 +55,7 @@ My account > My details lets customers see, change, remove, keep or delete what 
 - Add people under Users > Add New with the role "Booking staff". They see this page and nothing else in WordPress. Administrators and shop managers can use it too.
 - Every press is written on the booking with the person's name, and asks first, showing the amount.
 - Paste the address of any Rentman job under WooCommerce > Rentman Connect > Settings to turn on the page's Rentman buttons.
+- Each booking shows its website number, Rentman project number and name, and invoice numbers, read from Rentman at most every 10 minutes. This works with "Follow Rentman jobs" off, once the booking is linked to a project.
 - When a booking is cancelled in Rentman after the guest paid, staff type how much goes back. It starts at everything paid, and 0 closes the booking with no refund.
 
 Address suggestions and the map pin at checkout come from Geoapify (`assets/places.js`, key in WooCommerce > Rentman Connect; without a key they are off). The pin goes to Rentman as a Google Maps link in the request's remark. The map is Leaflet 1.9.4, in `assets/leaflet`. GST is a display line only (total / 11): prices already include it and WooCommerce tax stays off.

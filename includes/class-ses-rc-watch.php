@@ -185,6 +185,12 @@ class SES_RC_Watch {
 		delete_transient( 'ses_rc_watch_lock' );
 	}
 
+	/** The number people see in Rentman. Falls back to Rentman's internal id until it has been looked up. */
+	public static function job_number( WC_Order $order ): string {
+		$number = SES_RC_Job_Info::number( $order );
+		return '' !== $number ? $number : (string) $order->get_meta( self::META_PROJECT );
+	}
+
 	/** @return true|WP_Error */
 	public function check_order( WC_Order $order ) {
 		$project_id = (int) $order->get_meta( self::META_PROJECT );
@@ -204,8 +210,9 @@ class SES_RC_Watch {
 				return true; // Not made into a job yet.
 			}
 			$order->update_meta_data( self::META_PROJECT, (string) $project_id );
-			$order->add_order_note( 'Rentman job #' . $project_id . ' was made from this request.' );
 			$order->save();
+			( new SES_RC_Job_Info( $this->api ) )->refresh( $order ); // For the number people see in Rentman.
+			$order->add_order_note( 'Rentman job #' . self::job_number( $order ) . ' was made from this request.' );
 		}
 
 		$job = $this->read_job( $project_id );
@@ -214,7 +221,7 @@ class SES_RC_Watch {
 		}
 		if ( (string) $order->get_meta( self::META_SEEN ) !== $job['status'] ) {
 			$order->update_meta_data( self::META_SEEN, $job['status'] );
-			$order->add_order_note( 'Rentman job #' . $project_id . ' is now: ' . $job['status'] . '.' );
+			$order->add_order_note( 'Rentman job #' . self::job_number( $order ) . ' is now: ' . $job['status'] . '.' );
 			$order->save();
 		}
 
@@ -512,7 +519,7 @@ class SES_RC_Watch {
 			array(
 				'',
 				'Order #' . $order->get_order_number() . ': ' . $order->get_formatted_billing_full_name() . ' ' . $order->get_billing_company(),
-				'Rentman job: #' . $order->get_meta( self::META_PROJECT ),
+				'Rentman job: #' . self::job_number( $order ),
 				'Open the booking: ' . SES_RC_Staff::url( $order ),
 			)
 		);
