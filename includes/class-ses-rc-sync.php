@@ -24,7 +24,9 @@ class SES_RC_Sync {
 	const BATCH_SIZE     = 20;               // Kept for reference; batches are now limited by time.
 	const TIME_BUDGET    = 15;               // Seconds of work per batch, well inside PHP and Action Scheduler limits.
 	const IMAGE_TIMEOUT  = 15;               // Seconds to wait for one photo download before skipping it.
-	const STALL_AFTER    = 6 * MINUTE_IN_SECONDS; // Quiet this long while "running" = the batch was killed; resume.
+	const STALL_AFTER    = 2 * MINUTE_IN_SECONDS; // Quiet this long while "running" = the batch was killed; resume.
+	const LOCK_OPTION    = 'ses_rc_batch_lock';  // Time the working batch last showed life. Only one batch works at a time.
+	const LOCK_TTL       = 90;                   // A lock older than this belongs to a killed batch.
 	const INTERVAL       = 6 * HOUR_IN_SECONDS;
 	const QUEUE_OPTION   = 'ses_rc_sync_queue';
 	const STATUS_OPTION  = 'ses_rc_sync_status';
@@ -111,6 +113,40 @@ class SES_RC_Sync {
 		return true;
 	}
 
+	/** Let a batch finish even if the request that started it hangs up (LiteSpeed otherwise stops PHP silently). */
+	private static function keep_alive(): void {
+		ignore_user_abort( true );
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 120 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+		}
+	}
+
+	public static function is_locked(): bool {
+		$at = (int) get_option( self::LOCK_OPTION, 0 );
+		return $at && ( time() - $at ) < self::LOCK_TTL;
+	}
+
+	/** Take the batch lock. add_option() is atomic, so two batches can't both get it. */
+	private static function lock(): bool {
+		if ( self::is_locked() ) {
+			return false;
+		}
+		delete_option( self::LOCK_OPTION );
+		return add_option( self::LOCK_OPTION, time(), '', false );
+	}
+
+	/**
+	 * Work on the sync for one short step from the open Rentman Connect page, so it doesn't rely only on the
+	 * background runner. Does nothing if a batch is already working.
+	 */
+	public function drive(): void {
+		$s = self::status();
+		if ( 'running' !== ( $s['state'] ?? '' ) || self::is_locked() || ( time() - (int) ( $s['touched'] ?? 0 ) ) < 20 ) {
+			return;
+		}
+		$this->batch( (int) ( $s['done'] ?? 0 ), (string) ( $s['run'] ?? '' ) );
+	}
+
 	/**
 	 * A sync is queued or running. A run that has not saved progress for 15 minutes counts as stuck, not busy.
 	 */
@@ -168,6 +204,7 @@ class SES_RC_Sync {
 		if ( ! class_exists( 'WooCommerce' ) ) {
 			return;
 		}
+		self::keep_alive();
 
 		// Automatic runs wait until the first sync has been started by hand.
 		if ( ! $manual && ! get_option( self::FIRST_DONE_OPTION ) ) {
@@ -270,7 +307,17 @@ class SES_RC_Sync {
 		if ( 'running' !== ( $status['state'] ?? '' ) ) {
 			return;
 		}
-		$queue = get_option( self::QUEUE_OPTION, array() );
+		if ( ! self::lock() ) {
+			// Another batch is working right now: look again shortly instead of working side by side.
+			if ( ! as_has_scheduled_action( self::HOOK_BATCH, null, self::GROUP ) ) {
+				as_schedule_single_action( time() + 30, self::HOOK_BATCH, array( 'offset' => 0, 'run' => $run ), self::GROUP );
+			}
+			return;
+		}
+		self::keep_alive();
+		$status = self::status();          // Re-read under the lock.
+		$offset = (int) ( $status['done'] ?? 0 ); // Always carry on from the last finished item.
+		$queue  = get_option( self::QUEUE_OPTION, array() );
 		$queue = is_array( $queue ) ? array_values( $queue ) : array();
 		$total = count( $queue );
 		$began = microtime( true );
@@ -321,10 +368,14 @@ class SES_RC_Sync {
 			$status['working_on']    = -1;
 			$status['working_tries'] = 0;
 			$this->set_status( $status ); // Saved after every item: a killed batch resumes from here.
+			update_option( self::LOCK_OPTION, time(), false );
 		}
 
+		delete_option( self::LOCK_OPTION );
 		if ( $i < $total ) {
-			as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => $i, 'run' => $run ), self::GROUP );
+			if ( ! as_has_scheduled_action( self::HOOK_BATCH, null, self::GROUP ) ) {
+				as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => $i, 'run' => $run ), self::GROUP );
+			}
 			return;
 		}
 
@@ -348,12 +399,10 @@ class SES_RC_Sync {
 		if ( 'running' !== ( $s['state'] ?? '' ) || ( time() - (int) ( $s['touched'] ?? 0 ) ) < self::STALL_AFTER ) {
 			return;
 		}
-		if ( ! function_exists( 'as_has_scheduled_action' ) || ! get_option( self::QUEUE_OPTION ) ) {
+		if ( ! function_exists( 'as_enqueue_async_action' ) || ! get_option( self::QUEUE_OPTION ) || self::is_locked() ) {
 			return;
 		}
-		if ( as_has_scheduled_action( self::HOOK_BATCH, null, self::GROUP ) ) {
-			return; // A batch is already waiting or working.
-		}
+		// A killed batch can sit "in progress" in the runner for 5 minutes; don't wait for that.
 		$this->set_status( array( 'resumed' => (int) ( $s['resumed'] ?? 0 ) + 1 ) ); // Also refreshes "touched", so this queues once.
 		as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => (int) ( $s['done'] ?? 0 ), 'run' => (string) ( $s['run'] ?? '' ) ), self::GROUP );
 	}

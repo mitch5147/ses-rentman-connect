@@ -36,6 +36,9 @@ class SES_RC_Admin {
 			wp_send_json_error( null, 403 );
 		}
 		check_ajax_referer( 'ses_rc_sync_progress' );
+		if ( $this->sync ) {
+			$this->sync->drive(); // The open page helps: one short step of work if nothing else is working.
+		}
 		wp_send_json_success( SES_RC_Sync::progress() );
 	}
 
@@ -73,20 +76,24 @@ class SES_RC_Admin {
 				if (d.state === 'running') {
 					info += d.eta !== null ? ' · about ' + t(d.eta) + ' left' : ' · working out time left';
 					if (d.current) { info += '\nNow: ' + d.current; }
+					info += '\nKeeping this page open helps the sync along.';
 				}
 				el('ses-rc-p-info').style.whiteSpace = 'pre-line';
 				el('ses-rc-p-info').textContent = info;
 			}
 			show(data);
 			if (data.state === 'done') { return; }
-			var timer = setInterval(function () {
+			function poll() {
 				var body = new FormData(); body.append('action', 'ses_rc_sync_progress'); body.append('_ajax_nonce', nonce);
 				fetch(url, { method: 'POST', body: body, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (r) {
-					if (!r || !r.success) { return; }
-					show(r.data);
-					if (r.data.state === 'done' || r.data.state === 'failed') { clearInterval(timer); setTimeout(function () { location.reload(); }, 2500); }
-				}).catch(function () {});
-			}, 5000);
+					if (r && r.success) {
+						show(r.data);
+						if (r.data.state === 'done' || r.data.state === 'failed') { setTimeout(function () { location.reload(); }, 2500); return; }
+					}
+					setTimeout(poll, 4000);
+				}).catch(function () { setTimeout(poll, 8000); });
+			}
+			setTimeout(poll, 3000);
 		})();
 		</script>
 		<?php
