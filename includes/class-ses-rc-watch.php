@@ -418,8 +418,8 @@ class SES_RC_Watch {
 
 		if ( ! SES_RC_Guest::is_guest_order( $order ) ) {
 			$order->update_status( 'cancelled', $why );
-		}
-		$this->email( $order, 'Booking cancelled from Rentman', array( $why, 'confirmed' === $was ? 'It had already been confirmed: check whether anything needs refunding. The website never refunds by itself.' : 'It had not been confirmed yet.' ) );
+			$this->email( $order, 'Booking cancelled from Rentman', array( $why, 'confirmed' === $was ? 'It had already been confirmed: check whether anything needs refunding. The website never refunds by itself.' : 'It had not been confirmed yet.' ) );
+		} // Guest orders: SES_RC_Guest does the card, the status and the emails.
 
 		do_action( 'ses_rc_rentman_cancelled', $order, $why );
 	}

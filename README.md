@@ -31,3 +31,5 @@ Install and connect the official WooCommerce Stripe plugin. "Book as a guest" th
 - The total is the day rate times Rentman's factor for the number of hire days, or times the number of days where Rentman has no factor.
 - On the order, Confirm charges the card and Decline releases it. A hold lasts about 7 days; the "Request emails to" address gets a reminder 2 days and 1 day before it runs out.
 - If there is no usable hold (ran out, total went up, or a "Price on request" item), Confirm emails the guest a link to pay instead.
+- With "Follow Rentman jobs" on (off by default), Confirmed in Rentman does the same as Confirm, and Cancelled the same as Decline. Each happens once. If the price doesn't match or the charge fails, nothing is charged and the team is emailed.
+- If the job's price changes after the guest has paid, the order shows one button: "Send pay link for the extra" or "Refund the difference". Nothing is charged or refunded until it is pressed. Use that button, not WooCommerce's own Refund, for these changes, because the order total has already dropped.

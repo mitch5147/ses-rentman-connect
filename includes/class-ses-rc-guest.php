@@ -81,6 +81,7 @@ class SES_RC_Guest {
 		foreach ( array( 'on_hold', 'processing', 'completed', 'cancelled', 'failed' ) as $type ) {
 			add_filter( 'woocommerce_email_enabled_customer_' . $type . '_order', array( $this, 'mute_shop_email' ), 20, 2 );
 		}
+		add_filter( 'woocommerce_email_enabled_cancelled_order', array( $this, 'mute_shop_email' ), 20, 2 ); // We email the team ourselves.
 
 		// Life of a booking.
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'mark_order' ), 5 );
