@@ -20,4 +20,6 @@ Install: download `ses-rentman-connect.zip` from the latest release, then Plugin
 
 ## Accounts before booking
 
-Switch these on when setting up a site (WooCommerce > Settings > Accounts & Privacy): account creation on the My account page, and customers choosing their own password. Set the checkout block's Company field to optional, otherwise checkout clears the company name given at sign-up.
+Switch these on when setting up a site (WooCommerce > Settings > Accounts & Privacy): account creation on the My account page, and customers choosing their own password. Set the checkout block's Company field to optional, otherwise checkout clears the company name given at sign-up, and its Phone field to required.
+
+Google and Apple sign-in: paste the keys on WooCommerce > Customer sign-in, which also shows the return address each one needs. A button only appears once its keys are saved. No add-on is needed. Apple needs a paid Apple Developer account, and the sending email domain registered there so mail reaches customers who hide their address.

@@ -4,6 +4,8 @@
  *
  * - Visitors who open the checkout are sent to the account page, then straight back once
  *   they have signed up or logged in. WooCommerce keeps their hire list through this.
+ * - Someone whose account lacks those details (they signed in with Google or Apple, or the
+ *   account is older) is asked for them before checkout opens.
  * - The sign-up form asks for name, mobile, address and (optional) company and ABN, and
  *   saves them as the customer's billing details, so checkout is already filled in.
  *
@@ -42,6 +44,10 @@ class SES_RC_Accounts {
 		add_action( 'woocommerce_created_customer', array( $this, 'save' ) );
 		add_filter( 'woocommerce_add_success', array( $this, 'success_text' ) );
 
+		// Details form for accounts made without them.
+		add_action( 'template_redirect', array( $this, 'handle_details' ), 4 );
+		add_action( 'woocommerce_account_content', array( $this, 'details_form' ), 6 ); // After WooCommerce's messages.
+
 		// ABN on the user's screen in wp-admin.
 		add_filter( 'woocommerce_customer_meta_fields', array( $this, 'admin_field' ) );
 	}
@@ -49,7 +55,10 @@ class SES_RC_Accounts {
 	/* ---------- Checkout gate ---------- */
 
 	public function send_visitor_to_sign_up(): void {
-		if ( is_user_logged_in() || ! is_checkout() || is_wc_endpoint_url() || WC()->cart->is_empty() ) {
+		if ( ! is_checkout() || is_wc_endpoint_url() || WC()->cart->is_empty() ) {
+			return;
+		}
+		if ( is_user_logged_in() && ! self::needs_details( get_current_user_id() ) ) {
 			return;
 		}
 		nocache_headers();
@@ -57,19 +66,19 @@ class SES_RC_Accounts {
 		exit;
 	}
 
-	private function is_booking(): bool {
+	public static function is_booking(): bool {
 		// phpcs:ignore WordPress.Security.NonceVerification -- only picks a page and wording.
 		return 'checkout' === sanitize_key( wp_unslash( $_GET[ self::NEXT ] ?? '' ) ) && WC()->cart && ! WC()->cart->is_empty();
 	}
 
 	public function after_sign_in( $url ) {
-		return $this->is_booking() ? wc_get_checkout_url() : $url;
+		return self::is_booking() ? wc_get_checkout_url() : $url;
 	}
 
 	/* ---------- Sign-up form ---------- */
 
 	/** Field name => [ label, required, input args ]. Names match WooCommerce's customer meta keys. */
-	private static function fields(): array {
+	public static function fields(): array {
 		return array(
 			'billing_first_name' => array( 'First name', true, array( 'class' => array( 'form-row-first' ), 'autocomplete' => 'given-name' ) ),
 			'billing_last_name'  => array( 'Last name', true, array( 'class' => array( 'form-row-last' ), 'autocomplete' => 'family-name' ) ),
@@ -89,14 +98,14 @@ class SES_RC_Accounts {
 		return is_string( $value ) ? trim( sanitize_text_field( wp_unslash( $value ) ) ) : '';
 	}
 
-	private static function show( array $names ): void {
+	private static function show( array $names, array $saved = array() ): void {
 		$fields = self::fields();
 		foreach ( $names as $name ) {
 			[ $label, $required, $args ] = $fields[ $name ];
 			if ( 'billing_state' === $name ) {
 				$args['options'] = WC()->countries->get_states( 'AU' );
 			}
-			$value = self::posted( $name );
+			$value = isset( $_POST[ $name ] ) ? self::posted( $name ) : ( $saved[ $name ] ?? '' ); // phpcs:ignore WordPress.Security.NonceVerification -- only refills the form.
 			woocommerce_form_field(
 				$name,
 				$args + array(
@@ -111,7 +120,7 @@ class SES_RC_Accounts {
 	}
 
 	public function intro(): void {
-		$text = $this->is_booking() ? 'Create an account to book. Your hire list is saved and you will come straight back to it.' : 'Create an account to book hire gear.';
+		$text = self::is_booking() ? 'Create an account to book. Your hire list is saved and you will come straight back to it.' : 'Create an account to book hire gear.';
 		echo '<div class="woocommerce-info">' . esc_html( $text ) . ' Already have one? <a href="#username">Log in</a>.</div>';
 		// New customers first; WooCommerce puts the log-in form first.
 		echo '<style>
@@ -134,6 +143,86 @@ class SES_RC_Accounts {
 		echo '<h3>Your address</h3>';
 		self::show( array( 'billing_address_1', 'billing_city', 'billing_state', 'billing_postcode' ) );
 	}
+
+	/* ---------- Details form ---------- */
+
+	public static function needs_details( int $user_id ): bool {
+		foreach ( self::fields() as $name => $field ) {
+			if ( $field[1] && '' === trim( (string) get_user_meta( $user_id, $name, true ) ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** Replaces the account page's content until the details are in. Log out and the other tabs still work. */
+	public function details_form(): void {
+		$user_id = get_current_user_id();
+		if ( is_wc_endpoint_url() || ! self::needs_details( $user_id ) ) {
+			return;
+		}
+		remove_action( 'woocommerce_account_content', 'woocommerce_account_content' );
+		$saved = array();
+		foreach ( array_keys( self::fields() ) as $name ) {
+			$saved[ $name ] = (string) get_user_meta( $user_id, $name, true );
+		}
+		$user                         = wp_get_current_user();
+		$saved['billing_first_name'] = $saved['billing_first_name'] ?: $user->first_name;
+		$saved['billing_last_name']  = $saved['billing_last_name'] ?: $user->last_name;
+
+		echo '<h2>Just a few details</h2><p>' . ( self::is_booking() ? 'We need these before you book. Your hire list is saved.' : 'We need these before your first booking.' ) . '</p>';
+		echo '<form method="post" class="woocommerce-form register ses-details">';
+		self::show( array( 'billing_first_name', 'billing_last_name', 'billing_phone' ), $saved );
+		if ( self::is_hidden_email( $user->user_email ) ) {
+			echo '<p class="form-row form-row-wide">Apple is hiding your email address. Add one here if you would like quotes sent straight to you.</p>';
+			woocommerce_form_field(
+				'ses_contact_email',
+				array(
+					'type'         => 'email',
+					'label'        => 'Email for your quotes',
+					'class'        => array( 'form-row-wide' ),
+					'autocomplete' => 'email',
+				),
+				self::posted( 'ses_contact_email' )
+			);
+		}
+		echo '<h3>Hiring for a business?</h3>';
+		self::show( array( 'billing_company', self::META_ABN ), $saved );
+		echo '<h3>Your address</h3>';
+		self::show( array( 'billing_address_1', 'billing_city', 'billing_state', 'billing_postcode' ), $saved );
+		wp_nonce_field( 'ses_details', 'ses_details_nonce' );
+		echo '<p class="form-row" style="clear:both"><button type="submit" class="woocommerce-button button" name="ses_details" value="1">Save and continue</button></p></form>';
+	}
+
+	public function handle_details(): void {
+		if ( ! isset( $_POST['ses_details'] ) || ! is_user_logged_in() || ! wp_verify_nonce( self::posted( 'ses_details_nonce' ), 'ses_details' ) ) {
+			return;
+		}
+		$errors = $this->validate( new WP_Error() );
+		$email  = self::posted( 'ses_contact_email' );
+		if ( '' !== $email && ! is_email( $email ) ) {
+			$errors->add( 'ses_email', 'Please check your email address.' );
+		}
+		if ( $errors->has_errors() ) {
+			foreach ( $errors->get_error_messages() as $message ) {
+				wc_add_notice( $message, 'error' );
+			}
+			return;
+		}
+		$customer = new WC_Customer( get_current_user_id() );
+		self::fill( $customer );
+		$customer->set_billing_email( '' !== $email ? $email : ( $customer->get_billing_email() ?: $customer->get_email() ) );
+		$customer->save();
+		wp_safe_redirect( self::is_booking() ? wc_get_checkout_url() : wc_get_page_permalink( 'myaccount' ) );
+		exit;
+	}
+
+	/** Apple's "Hide My Email" addresses. */
+	public static function is_hidden_email( string $email ): bool {
+		return str_ends_with( strtolower( $email ), '@privaterelay.appleid.com' );
+	}
+
+	/* ---------- Checks and saving ---------- */
 
 	public function validate( WP_Error $errors ): WP_Error {
 		foreach ( self::fields() as $name => $field ) {
@@ -193,6 +282,13 @@ class SES_RC_Accounts {
 			return;
 		}
 		$customer = new WC_Customer( $customer_id );
+		self::fill( $customer );
+		$customer->set_billing_email( $customer->get_email() );
+		$customer->save();
+	}
+
+	/** Puts the submitted details on the customer. The caller checks and saves. */
+	private static function fill( WC_Customer $customer ): void {
 		foreach ( array_keys( self::fields() ) as $name ) {
 			if ( self::META_ABN === $name ) {
 				$customer->update_meta_data( self::META_ABN, preg_replace( '/\D/', '', self::posted( $name ) ) );
@@ -201,8 +297,6 @@ class SES_RC_Accounts {
 			}
 		}
 		$customer->set_billing_country( 'AU' );
-		$customer->set_billing_email( $customer->get_email() );
-		$customer->save();
 	}
 
 	/** WooCommerce says log-in details were emailed, which isn't so when that email is off. */
@@ -210,7 +304,7 @@ class SES_RC_Accounts {
 		if ( ! self::is_sign_up() ) {
 			return $message;
 		}
-		return $this->is_booking() ? 'Your account is ready. Now tell us about your event.' : 'Your account is ready.';
+		return self::is_booking() ? 'Your account is ready. Now tell us about your event.' : 'Your account is ready.';
 	}
 
 	public function admin_field( $fields ) {
