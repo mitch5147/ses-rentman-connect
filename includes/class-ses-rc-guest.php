@@ -11,6 +11,10 @@
  * 4. Where there is no usable hold (it ran out, the total went up, or the list had a
  *    "Price on request" item), Confirm emails the guest a link to pay instead.
  *
+ * 5. Rentman can answer too: class-ses-rc-watch.php says when a job is confirmed, cancelled
+ *    or changed there. Confirmed and cancelled do the same as the buttons. A change after
+ *    the guest has paid moves no money until someone presses a button on the order.
+ *
  * Built for the block checkout page. People with accounts are not asked to pay.
  */
 
@@ -28,6 +32,11 @@ class SES_RC_Guest {
 	const META_HOLD_END  = '_ses_hold_until';  // Unix time Stripe lets go of the card.
 	const META_HOLD_SUM  = '_ses_hold_amount';
 	const META_PAY_READY = '_ses_pay_ready';   // yes = gear confirmed, guest may pay by link.
+
+	const META_PAID      = '_ses_paid';         // What the guest first paid, before any changes.
+	const META_RETURNED  = '_ses_returned';     // Given back through "Refund the difference".
+	const META_EXTRA_FOR = '_ses_extra_for';    // On a small extra order: the booking it belongs to.
+	const META_LINK_SUM  = '_ses_link_amount';  // Total in the last pay link we emailed.
 
 	const HOOK_REMIND = 'ses_rc_hold_reminder';
 	const HOOK_ENDED  = 'ses_rc_hold_ended';
@@ -69,7 +78,7 @@ class SES_RC_Guest {
 		add_filter( 'render_block_data', array( $this, 'button_label' ) );
 		add_filter( 'render_block_woocommerce/checkout', array( $this, 'checkout_note' ) );
 		add_filter( 'woocommerce_thankyou_order_received_text', array( $this, 'thank_you' ), 20, 2 );
-		foreach ( array( 'on_hold', 'processing', 'cancelled', 'failed' ) as $type ) {
+		foreach ( array( 'on_hold', 'processing', 'completed', 'cancelled', 'failed' ) as $type ) {
 			add_filter( 'woocommerce_email_enabled_customer_' . $type . '_order', array( $this, 'mute_shop_email' ), 20, 2 );
 		}
 
@@ -78,9 +87,15 @@ class SES_RC_Guest {
 		add_action( 'wc_gateway_stripe_process_payment_charge', array( $this, 'card_held' ), 10, 2 );
 		add_action( 'woocommerce_order_status_on-hold', array( $this, 'on_received' ), 20, 2 );
 		add_action( 'woocommerce_order_status_processing', array( $this, 'on_confirmed' ), 20, 2 );
+		add_action( 'woocommerce_order_status_completed', array( $this, 'on_extra_paid' ), 20, 2 );
 		add_action( 'woocommerce_order_status_cancelled', array( $this, 'on_declined' ), 20, 2 );
 		add_action( self::HOOK_REMIND, array( $this, 'remind' ), 10, 2 );
 		add_action( self::HOOK_ENDED, array( $this, 'hold_ended' ), 10, 2 );
+
+		// Answers from Rentman.
+		add_action( 'ses_rc_rentman_confirmed', array( $this, 'rentman_confirmed' ), 10, 2 );
+		add_action( 'ses_rc_rentman_cancelled', array( $this, 'rentman_cancelled' ), 10, 2 );
+		add_action( 'ses_rc_rentman_changed', array( $this, 'rentman_changed' ) );
 
 		// Order screen.
 		add_action( 'add_meta_boxes', array( $this, 'meta_box' ), 10, 2 );
@@ -394,12 +409,29 @@ class SES_RC_Guest {
 		);
 	}
 
+	/** An extra is only a fee, so WooCommerce goes straight to "completed" when it is paid. */
+	public function on_extra_paid( $order_id, $order ): void {
+		if ( $order->get_meta( self::META_EXTRA_FOR ) ) {
+			$this->on_confirmed( $order_id, $order );
+		}
+	}
+
 	public function on_confirmed( $order_id, $order ): void {
 		if ( ! self::is_guest_order( $order ) || $order->get_meta( '_ses_guest_confirmed' ) || self::is_authorized_only( wc_get_order( $order_id ) ) ) {
 			return;
 		}
 		$order->update_meta_data( '_ses_guest_confirmed', '1' );
+		$order->update_meta_data( self::META_PAID, $order->get_total() );
 		$order->save_meta_data();
+
+		$main = self::main_order( $order );
+		if ( $main ) {
+			$paid = self::money( $order->get_total() );
+			$main->add_order_note( 'Guest paid the extra ' . $paid . ' (order #' . $order->get_order_number() . ').' );
+			$this->mail_guest( $main, 'Your extra payment is in', array( 'Thanks, we\'ve received ' . $paid . ' and your booking is up to date.' ) );
+			$this->mail_team( $main, 'Guest has paid the extra', array( 'Paid: ' . $paid ) );
+			return;
+		}
 		$this->mail_guest( $order, 'Your hire is booked', array( sprintf( 'Your gear is confirmed and we\'ve charged %s to your card.', self::money( $order->get_total() ) ), 'We\'ll be in touch about pick-up or delivery.' ) );
 		if ( self::pay_ready( $order ) ) {
 			$this->mail_team( $order, 'Guest has paid', array( 'The guest used the payment link. Paid: ' . self::money( $order->get_total() ) ) );
@@ -458,13 +490,39 @@ class SES_RC_Guest {
 		return self::is_held( $order ) && $order->has_status( 'on-hold' ) && round( (float) $order->get_total(), 2 ) <= (float) $order->get_meta( self::META_HOLD_SUM );
 	}
 
+	/**
+	 * Run one money step at a time per order, so two presses (or a press and Rentman) can't both act.
+	 *
+	 * @return string Problem to show, or '' when it worked.
+	 */
+	private function one_at_a_time( WC_Order $order, callable $step ): string {
+		global $wpdb;
+		$name = 'ses_rc_money_' . $order->get_id();
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery -- needs the database's own one-winner insert.
+		$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name = %s AND CAST(option_value AS UNSIGNED) < %d", $name, time() - 5 * MINUTE_IN_SECONDS ) );
+		$won = $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} (option_name, option_value, autoload) VALUES (%s, %s, 'off')", $name, (string) time() ) );
+		// phpcs:enable
+		if ( ! $won ) {
+			return 'This booking is being updated right now. Wait a minute, then refresh the page.';
+		}
+		try {
+			return $step( wc_get_order( $order->get_id() ) );
+		} finally {
+			$wpdb->delete( $wpdb->options, array( 'option_name' => $name ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		}
+	}
+
 	/** @return string Problem to show, or '' when it worked. */
-	public function confirm( WC_Order $order ): string {
+	public function confirm( WC_Order $order, bool $check_prices = true ): string {
+		return $this->one_at_a_time( $order, fn( $fresh ) => $this->do_confirm( $fresh, $check_prices ) );
+	}
+
+	private function do_confirm( WC_Order $order, bool $check_prices ): string {
 		if ( $order->is_paid() || $order->has_status( array( 'cancelled', 'refunded' ) ) ) {
 			return 'This booking is already finished.';
 		}
 		foreach ( $order->get_items() as $item ) {
-			if ( (float) $item->get_total() <= 0 && 'request' === SES_RC_Shop::mode( $item->get_product() ) ) {
+			if ( $check_prices && (float) $item->get_total() <= 0 && 'request' === SES_RC_Shop::mode( $item->get_product() ) ) {
 				return 'Add a price for "' . $item->get_name() . '" first: press the pencil on that item, type the total, then Save.';
 			}
 		}
@@ -494,12 +552,16 @@ class SES_RC_Guest {
 			return $problem;
 		}
 		$order->update_meta_data( self::META_PAY_READY, 'yes' );
+		$order->update_meta_data( self::META_LINK_SUM, $order->get_total() );
 		$order->save();
 		$order->update_status( 'pending', 'Booking confirmed. Payment link emailed to the guest.' );
+		$main = self::main_order( $order );
 		$this->mail_guest(
-			$order,
-			'Your gear is free: pay to lock it in',
-			array( 'Good news, your gear is free on your dates.', sprintf( 'Pay %s to lock in your booking.', self::money( $order->get_total() ) ) ),
+			$main ? $main : $order,
+			$main ? 'Your booking changed: pay the extra' : 'Your gear is free: pay to lock it in',
+			$main
+				? array( 'We\'ve updated your booking, and it now costs a bit more.', sprintf( 'Pay the extra %s to keep it locked in.', self::money( $order->get_total() ) ) )
+				: array( 'Good news, your gear is free on your dates.', sprintf( 'Pay %s to lock in your booking.', self::money( $order->get_total() ) ) ),
 			$order->get_checkout_payment_url()
 		);
 		return '';
@@ -507,6 +569,10 @@ class SES_RC_Guest {
 
 	/** @return string Problem to show, or '' when it worked. */
 	public function decline( WC_Order $order ): string {
+		return $this->one_at_a_time( $order, fn( $fresh ) => $this->do_decline( $fresh ) );
+	}
+
+	private function do_decline( WC_Order $order ): string {
 		if ( $order->is_paid() ) {
 			return 'This booking is already paid. Use Refund instead.';
 		}
@@ -554,6 +620,182 @@ class SES_RC_Guest {
 		return '';
 	}
 
+	/* ---------- Gear changed after the guest paid ---------- */
+
+	/** The booking an extra payment belongs to, or null for a normal booking. */
+	private static function main_order( WC_Order $order ): ?WC_Order {
+		$id   = (int) $order->get_meta( self::META_EXTRA_FOR );
+		$main = $id ? wc_get_order( $id ) : null;
+		return $main instanceof WC_Order ? $main : null;
+	}
+
+	/** @return WC_Order[] */
+	private static function extras( WC_Order $order ): array {
+		return wc_get_orders( array( 'limit' => -1, 'type' => 'shop_order', 'meta_key' => self::META_EXTRA_FOR, 'meta_value' => (string) $order->get_id() ) ); // phpcs:ignore WordPress.DB.SlowDBQuery
+	}
+
+	private static function unpaid_extra( WC_Order $order ): ?WC_Order {
+		foreach ( self::extras( $order ) as $extra ) {
+			if ( $extra->has_status( array( 'pending', 'failed' ) ) ) {
+				return $extra;
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * What the guest still owes (above 0) or is owed (below 0), from what they really paid.
+	 * WooCommerce's own refunds are left out on purpose: those are separate decisions, such as goodwill.
+	 */
+	public static function difference( WC_Order $order ): float {
+		if ( ! $order->is_paid() || ! $order->meta_exists( self::META_PAID ) || $order->get_meta( self::META_EXTRA_FOR ) ) {
+			return 0.0;
+		}
+		$paid = (float) $order->get_meta( self::META_PAID ) - (float) $order->get_meta( self::META_RETURNED );
+		foreach ( self::extras( $order ) as $extra ) {
+			if ( $extra->is_paid() ) {
+				$paid += (float) $extra->get_total() - (float) $extra->get_total_refunded();
+			}
+		}
+		return round( (float) $order->get_total() - $paid, 2 );
+	}
+
+	private static function cancel_unpaid_extra( WC_Order $order ): void {
+		$extra = self::unpaid_extra( $order );
+		if ( $extra ) {
+			$extra->delete_meta_data( self::META_PAY_READY );
+			$extra->save();
+			$extra->update_status( 'cancelled', 'The booking changed again, so this amount is no longer right.' );
+			$order->add_order_note( 'The unpaid link for ' . self::money( $extra->get_total() ) . ' no longer works.' );
+		}
+	}
+
+	/** @return string Problem to show, or '' when it worked. */
+	public function send_extra_link( WC_Order $order ): string {
+		return $this->one_at_a_time(
+			$order,
+			function ( WC_Order $order ): string {
+				$sum = self::difference( $order );
+				if ( $sum <= 0 ) {
+					return 'There is nothing extra to pay.';
+				}
+				$extra = self::unpaid_extra( $order );
+				if ( ! $extra || abs( (float) $extra->get_total() - $sum ) > 0.001 ) {
+					self::cancel_unpaid_extra( $order );
+					$fee = new WC_Order_Item_Fee();
+					$fee->set_name( 'Extra for booking #' . $order->get_order_number() );
+					$fee->set_tax_status( 'none' ); // The amount already includes GST.
+					$fee->set_amount( (string) $sum );
+					$fee->set_total( (string) $sum );
+					$extra = wc_create_order( array( 'created_via' => 'ses-extra' ) );
+					$extra->add_item( $fee );
+					$extra->set_address( $order->get_address( 'billing' ), 'billing' );
+					$extra->update_meta_data( self::META_GUEST, 'yes' );
+					$extra->update_meta_data( self::META_EXTRA_FOR, (string) $order->get_id() );
+					$extra->update_meta_data( '_ses_rc_queued', '1' ); // Never a Rentman request of its own.
+					$extra->calculate_totals( false );
+					$extra->save();
+				}
+				$problem = $this->send_pay_link( $extra );
+				if ( '' === $problem ) {
+					$order->add_order_note( 'Pay link for the extra ' . self::money( $sum ) . ' emailed to the guest (order #' . $extra->get_order_number() . ').' );
+				}
+				return $problem;
+			}
+		);
+	}
+
+	/** @return string Problem to show, or '' when it worked. */
+	public function refund_difference( WC_Order $order ): string {
+		return $this->one_at_a_time(
+			$order,
+			function ( WC_Order $order ): string {
+				$sum = -self::difference( $order );
+				if ( $sum <= 0 ) {
+					return 'There is nothing to refund.';
+				}
+				$gateway  = WC()->payment_gateways()->payment_gateways()['stripe'] ?? null;
+				$returned = (float) $order->get_meta( self::META_RETURNED );
+				$left     = round( (float) $order->get_meta( self::META_PAID ) - $returned - (float) $order->get_total_refunded(), 2 );
+				if ( ! $gateway ) {
+					return 'Stripe is switched off, so nothing was refunded.';
+				}
+				if ( $sum > $left ) {
+					return sprintf( 'Only %s can go back on this payment. Refund the guest\'s extra payment from its own order instead.', self::money( max( 0, $left ) ) );
+				}
+				// Same key for the same refund: if Stripe's answer gets lost, pressing again can't pay it twice.
+				$key    = static fn( $k, $request ) => is_array( $request ) && isset( $request['charge'] ) ? 'ses-refund-' . $order->get_id() . '-' . $order->get_transaction_id() . '-' . $returned . '-' . $sum : $k;
+				add_filter( 'wc_stripe_idempotency_key', $key, 10, 2 );
+				$result = $gateway->process_refund( $order->get_id(), $sum, 'Booking changed' );
+				remove_filter( 'wc_stripe_idempotency_key', $key, 10 );
+				if ( true !== $result ) {
+					$why = is_wp_error( $result ) ? trim( strtok( $result->get_error_message(), "\n" ) ) : '';
+					$why = '' === $why || str_contains( $why, 'WP_Error' ) ? 'Stripe did not answer. Try again in a minute.' : $why;
+					return 'The refund did not go through: ' . $why;
+				}
+				$order = wc_get_order( $order->get_id() );
+				$order->update_meta_data( self::META_RETURNED, wc_format_decimal( $returned + $sum, 2 ) );
+				$order->save();
+				$this->mail_guest( $order, 'Your booking changed: refund on its way', array( 'We\'ve updated your booking, and it now costs less.', sprintf( 'We\'ve refunded %s to your card. Your bank can take a few days to show it.', self::money( $sum ) ) ) );
+				$this->mail_team( $order, 'Refund sent', array( self::money( $sum ) . ' refunded to the guest\'s card.' ) );
+				return '';
+			}
+		);
+	}
+
+	/* ---------- Answers from Rentman ---------- */
+
+	/** The order's lines and total already match Rentman when this runs. */
+	public function rentman_confirmed( $order, $total ): void {
+		$order = $order instanceof WC_Order ? wc_get_order( $order->get_id() ) : null;
+		if ( ! self::is_guest_order( $order ) || $order->is_paid() ) {
+			return;
+		}
+		if ( $order->has_status( array( 'cancelled', 'refunded' ) ) ) {
+			$this->mail_team( $order, 'ACTION NEEDED: confirmed in Rentman, but cancelled on the website', array( 'Nothing was charged. Ask the guest to book again, or cancel the job in Rentman.' ) );
+			return;
+		}
+		if ( (float) $total <= 0 || abs( (float) $order->get_total() - (float) $total ) > 0.011 ) {
+			$this->mail_team( $order, 'ACTION NEEDED: confirmed in Rentman, but not charged', array( sprintf( 'The Rentman price (%s with GST) and the website order (%s) don\'t match, so nothing was charged.', self::money( $total ), self::money( $order->get_total() ) ), 'Open the order, check the price and press Confirm.' ) );
+			return;
+		}
+		if ( self::pay_ready( $order ) && abs( (float) $order->get_meta( self::META_LINK_SUM ) - (float) $total ) < 0.011 ) {
+			return; // The guest already has a link for this amount.
+		}
+		$problem = $this->confirm( $order, false );
+		$order   = wc_get_order( $order->get_id() );
+		if ( '' !== $problem ) {
+			$this->mail_team( $order, 'ACTION NEEDED: confirmed in Rentman, but not charged', array( $problem ) );
+		} elseif ( $order->is_paid() ) {
+			$this->mail_team( $order, 'Booking confirmed, card charged', array( 'Charged: ' . self::money( $order->get_total() ) ) );
+		} else {
+			$this->mail_team( $order, 'Booking confirmed, waiting for the guest to pay', array( 'There was no card hold big enough to use, so nothing was charged.', 'The guest has been emailed a link to pay ' . self::money( $order->get_total() ) . '. You\'ll get an email when they pay.' ) );
+		}
+	}
+
+	public function rentman_cancelled( $order, $why = '' ): void {
+		$order = $order instanceof WC_Order ? wc_get_order( $order->get_id() ) : null;
+		if ( ! self::is_guest_order( $order ) || $order->has_status( array( 'cancelled', 'refunded' ) ) ) {
+			return;
+		}
+		if ( $order->is_paid() ) {
+			self::cancel_unpaid_extra( $order );
+			$this->mail_team( $order, 'ACTION NEEDED: cancelled in Rentman after the guest paid', array( 'Nothing was refunded. If the guest should get money back, open the order and use Refund.' ) );
+			return;
+		}
+		$problem = $this->decline( $order );
+		$this->mail_team( $order, '' === $problem ? 'Booking cancelled, nothing charged' : 'ACTION NEEDED: cancelled in Rentman, but not on the website', array( '' === $problem ? 'Any card hold has been released and the guest has been told.' : $problem ) );
+	}
+
+	/** Money waits for a button; only a link for an old amount is stopped here. */
+	public function rentman_changed( $order ): void {
+		$order = $order instanceof WC_Order ? wc_get_order( $order->get_id() ) : null;
+		$extra = self::is_guest_order( $order ) ? self::unpaid_extra( $order ) : null;
+		if ( $extra && abs( self::difference( $order ) - (float) $extra->get_total() ) > 0.001 ) {
+			self::cancel_unpaid_extra( $order );
+		}
+	}
+
 	/* ---------- Order screen ---------- */
 
 	public function meta_box( $screen, $post_or_order = null ): void {
@@ -567,8 +809,12 @@ class SES_RC_Guest {
 		$total = self::money( $order->get_total() );
 		$text  = '';
 		$yes   = '';
+		$main  = self::main_order( $order );
+		if ( $main ) {
+			echo '<p>Extra for <a href="' . esc_url( $main->get_edit_order_url() ) . '">booking #' . esc_html( $main->get_order_number() ) . '</a></p>';
+		}
 		if ( $order->is_paid() ) {
-			$text = '<strong style="color:#0BA14B">Booked and paid: ' . $total . '</strong>';
+			$this->render_paid( $order );
 		} elseif ( $order->has_status( array( 'cancelled', 'refunded' ) ) ) {
 			$text = '<strong>Closed. Nothing is held on the card.</strong>';
 		} elseif ( self::pay_ready( $order ) ) {
@@ -587,7 +833,9 @@ class SES_RC_Guest {
 		} else {
 			$text = 'The guest has not finished checkout.';
 		}
-		echo '<p>' . wp_kses_post( $text ) . '</p>';
+		if ( '' !== $text ) {
+			echo '<p>' . wp_kses_post( $text ) . '</p>';
+		}
 		if ( '' !== $yes ) {
 			echo '<p><button type="submit" name="ses_guest_do" value="confirm" class="button button-primary" style="width:100%">' . esc_html( wp_strip_all_tags( $yes ) ) . '</button></p>'
 				. '<p><button type="submit" name="ses_guest_do" value="decline" class="button" style="width:100%" onclick="return confirm(\'Decline this booking? The guest will be emailed.\')">Decline</button></p>';
@@ -601,14 +849,43 @@ class SES_RC_Guest {
 		}
 	}
 
+	private function render_paid( WC_Order $order ): void {
+		$owed  = self::difference( $order );
+		$extra = self::unpaid_extra( $order );
+		if ( abs( $owed ) < 0.01 ) {
+			echo '<p><strong style="color:#0BA14B">Booked and paid: ' . esc_html( self::money( $order->get_total() ) ) . '</strong></p>';
+			return;
+		}
+		$sum = self::money( abs( $owed ) );
+		if ( $owed > 0 ) {
+			$text   = $extra ? 'Waiting for the guest to pay the extra ' . $sum : 'The booking changed. The guest owes ' . $sum . ' more.';
+			$value  = 'extra';
+			$button = $extra ? 'Email the link again' : 'Send pay link for the extra ' . $sum;
+			$ask    = '';
+		} else {
+			$text   = 'The booking changed. The guest paid ' . $sum . ' too much.';
+			$value  = 'refund';
+			$button = 'Refund the difference: ' . $sum;
+			$ask    = 'Refund ' . $sum . ' to the guest\'s card? This can\'t be undone.';
+		}
+		echo '<p><strong>' . esc_html( $text ) . '</strong></p><p><button type="submit" name="ses_guest_do" value="' . esc_attr( $value ) . '" class="button button-primary" style="width:100%"'
+			. ( '' !== $ask ? ' onclick="return confirm(' . esc_attr( wp_json_encode( $ask ) ) . ')"' : '' ) . '>' . esc_html( $button ) . '</button></p>';
+	}
+
 	public function handle_button( $order_id ): void {
 		// phpcs:ignore WordPress.Security.NonceVerification -- WooCommerce verifies the order screen nonce before this hook.
 		$do    = sanitize_key( wp_unslash( $_POST['ses_guest_do'] ?? '' ) );
 		$order = wc_get_order( $order_id );
-		if ( ! in_array( $do, array( 'confirm', 'decline' ), true ) || ! self::is_guest_order( $order ) ) {
+		$steps = array(
+			'confirm' => 'confirm',
+			'decline' => 'decline',
+			'extra'   => 'send_extra_link',
+			'refund'  => 'refund_difference',
+		);
+		if ( ! isset( $steps[ $do ] ) || ! self::is_guest_order( $order ) ) {
 			return;
 		}
-		$problem = 'confirm' === $do ? $this->confirm( $order ) : $this->decline( $order );
+		$problem = $this->{ $steps[ $do ] }( $order );
 		if ( '' !== $problem ) {
 			WC_Admin_Meta_Boxes::add_error( $problem );
 		}
