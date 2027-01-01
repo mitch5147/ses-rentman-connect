@@ -66,7 +66,7 @@ class SES_RC_Sync {
 
 	public function register(): void {
 		add_action( self::HOOK_START, array( $this, 'start' ) );
-		add_action( self::HOOK_BATCH, array( $this, 'batch' ) );
+		add_action( self::HOOK_BATCH, array( $this, 'batch' ), 10, 2 );
 		add_action( 'init', array( $this, 'ensure_schedule' ) );
 	}
 
@@ -82,7 +82,8 @@ class SES_RC_Sync {
 			return;
 		}
 		if ( ! as_has_scheduled_action( self::HOOK_START, array(), self::GROUP ) ) {
-			as_schedule_recurring_action( time() + 10 * MINUTE_IN_SECONDS, self::INTERVAL, self::HOOK_START, array(), self::GROUP );
+			// First automatic run one full interval after the first sync, never while it is still running.
+			as_schedule_recurring_action( time() + self::INTERVAL, self::INTERVAL, self::HOOK_START, array(), self::GROUP );
 		}
 	}
 
@@ -95,12 +96,21 @@ class SES_RC_Sync {
 
 	/** Queue a sync to run in the next minute (the "Sync now" button). */
 	public function queue_now(): bool {
-		if ( ! function_exists( 'as_enqueue_async_action' ) ) {
+		if ( ! function_exists( 'as_enqueue_async_action' ) || self::is_busy() ) {
 			return false;
 		}
 		as_enqueue_async_action( self::HOOK_START, array( 'manual' => 1 ), self::GROUP );
 		$this->set_status( array( 'state' => 'queued' ) );
 		return true;
+	}
+
+	/**
+	 * A sync is queued or running. A run that has not saved progress for 15 minutes counts as stuck, not busy.
+	 */
+	public static function is_busy(): bool {
+		$s = self::status();
+		return in_array( $s['state'] ?? '', array( 'queued', 'running' ), true )
+			&& ( time() - (int) ( $s['touched'] ?? 0 ) ) < 15 * MINUTE_IN_SECONDS;
 	}
 
 	public static function status(): array {
@@ -174,9 +184,16 @@ class SES_RC_Sync {
 			return;
 		}
 
+		// Lock: never start a second run while one is going (the queued "Sync now" itself may start).
+		$now = self::status();
+		if ( 'running' === ( $now['state'] ?? '' ) && ( time() - (int) ( $now['touched'] ?? 0 ) ) < 15 * MINUTE_IN_SECONDS ) {
+			return;
+		}
+
 		if ( $manual && ! get_option( self::FIRST_DONE_OPTION ) ) {
 			update_option( self::FIRST_DONE_OPTION, time(), false );
 		}
+		$run = wp_generate_password( 12, false );
 
 		$this->set_status(
 			array(
@@ -190,6 +207,7 @@ class SES_RC_Sync {
 				'finished' => null,
 				'done'     => 0,
 				'current'  => 'Getting the item list from Rentman',
+				'run'      => $run,
 			)
 		);
 
@@ -228,14 +246,19 @@ class SES_RC_Sync {
 		$this->set_status( array( 'total' => count( $in_shop ) ) );
 		$this->hide_missing( array_map( static fn( $r ) => (int) $r['id'], $in_shop ) );
 
-		as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => 0 ), self::GROUP );
+		as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => 0, 'run' => $run ), self::GROUP );
 	}
 
 	/**
 	 * Step 2: create or update one batch of products, then queue the next batch.
 	 */
-	public function batch( $offset = 0 ): void {
+	public function batch( $offset = 0, $run = '' ): void {
 		$offset = (int) $offset;
+		// Only the newest run's batch chain may work; an older chain stops here, so counts never mix.
+		$current_run = (string) ( self::status()['run'] ?? '' );
+		if ( '' !== $current_run && (string) $run !== $current_run ) {
+			return;
+		}
 		$queue  = get_option( self::QUEUE_OPTION, array() );
 		$slice  = array_slice( is_array( $queue ) ? $queue : array(), $offset, self::BATCH_SIZE );
 		$status = self::status();
@@ -263,7 +286,7 @@ class SES_RC_Sync {
 
 		$next = $offset + self::BATCH_SIZE;
 		if ( $next < count( $queue ) ) {
-			as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => $next ), self::GROUP );
+			as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => $next, 'run' => $run ), self::GROUP );
 			return;
 		}
 

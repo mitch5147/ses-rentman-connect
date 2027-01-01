@@ -250,8 +250,9 @@ class SES_RC_Admin {
 				echo '</tbody></table></details>';
 			}
 			$this->form_start( 'ses_rc_sync_now' );
-			submit_button( 'Sync now', 'primary', 'submit', false, ( $has_tok && $has_woo ) ? array() : array( 'disabled' => 'disabled' ) );
-			echo ' <span class="description">Runs in the background; refresh this page after a minute or two.</span></form>';
+			$busy = SES_RC_Sync::is_busy();
+			submit_button( $busy ? 'Sync running&hellip;' : 'Sync now', 'primary', 'submit', false, ( $has_tok && $has_woo && ! $busy ) ? array() : array( 'disabled' => 'disabled' ) );
+			echo ' <span class="description">' . ( $busy ? 'A sync is already running. The button comes back when it has finished.' : 'Runs in the background; the progress bar above shows how far it has got.' ) . '</span></form>';
 			?>
 
 			<h2>4. Settings</h2>
@@ -407,11 +408,12 @@ class SES_RC_Admin {
 
 	public function handle_sync(): void {
 		$this->guard( 'ses_rc_sync_now' );
-		$ok = $this->sync && $this->sync->queue_now();
+		$busy = SES_RC_Sync::is_busy();
+		$ok   = ! $busy && $this->sync && $this->sync->queue_now();
 		$this->finish(
 			array(
 				'ok'    => $ok,
-				'lines' => array( $ok ? 'Sync queued. It runs in the background; refresh this page in a minute or two.' : 'Could not queue the sync. Is WooCommerce active?' ),
+				'lines' => array( $ok ? 'Sync queued. It runs in the background; the progress bar shows how far it has got.' : ( $busy ? 'A sync is already running, so no second one was started.' : 'Could not queue the sync. Is WooCommerce active?' ) ),
 			)
 		);
 	}
