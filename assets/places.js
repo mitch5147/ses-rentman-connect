@@ -46,6 +46,37 @@
 		return cache.get( key );
 	};
 
+	// Venues by name. Geoapify's place-only search misses parks and its open search misses some halls, so ask both.
+	const NOT_VENUES = /^(public_transport|parking|highway|railway|service\.vehicle)/;
+	const plain = ( text ) => ( text || '' ).toLowerCase().replace( /^the\s+/, '' ).replace( /[^a-z0-9]+/g, ' ' ).trim();
+	const searchVenues = async ( typed ) => {
+		const text = typed.trim();
+		if ( text.length < 3 ) {
+			return [];
+		}
+		const key = 'venue:' + text.toLowerCase();
+		if ( ! cache.has( key ) ) {
+			const params = { text, filter: 'countrycode:au', bias: 'proximity:' + SYDNEY[ 1 ] + ',' + SYDNEY[ 0 ], limit: 8 };
+			const [ places, any ] = await Promise.all( [ get( 'autocomplete', { ...params, type: 'amenity' } ), get( 'autocomplete', params ).catch( () => [] ) ] );
+			const wanted = plain( text );
+			const score = ( item ) => ( plain( item.name ) === wanted ? 0 : plain( item.name ).startsWith( wanted ) ? 1 : plain( item.name ).includes( wanted ) ? 2 : 3 );
+			const seen = new Set();
+			cache.set( key, [ ...places, ...any ].filter( ( item ) => {
+				const same = plain( item.name ) + '|' + ( item.street || item.suburb || item.city || '' );
+				const keep = item.name && item.result_type === 'amenity' && ! NOT_VENUES.test( item.category || '' ) && ! /\b(opp|before|after|stand [a-z0-9]+|set down|car park)\b/i.test( item.name ) && ! seen.has( same );
+				seen.add( same );
+				return keep;
+			} ).sort( ( a, b ) => score( a ) - score( b ) || ( score( a ) < 3 ? a.name.length - b.name.length : 0 ) ).slice( 0, 5 ) );
+		}
+		return cache.get( key );
+	};
+
+	// "Carriageworks, 245 Wilson Street, Eveleigh" is a venue name and an address.
+	const addressOf = ( item ) => {
+		const full = label( item );
+		return item.result_type === 'amenity' && item.name && full.startsWith( item.name + ', ' ) ? full.slice( item.name.length + 2 ) : full;
+	};
+
 	/* ---------- Billing address: WooCommerce shows the list, we supply it ---------- */
 
 	const found = new Map();
@@ -97,14 +128,12 @@
 	};
 
 	const box = make( 'div', { className: 'ses-venue' } );
-	const list = make( 'ul', { className: 'ses-places', id: 'ses-places', hidden: true } );
-	list.setAttribute( 'role', 'listbox' );
 	const open = make( 'button', { type: 'button', className: 'ses-pin-open', textContent: '📍 Drop a pin on the map' } );
 	const note = make( 'p', { className: 'ses-pin-note', textContent: 'Drag the pin, or tap the map, to show the exact spot.' } );
 	const remove = make( 'button', { type: 'button', className: 'ses-pin-open', textContent: 'Remove pin' } );
 	const canvas = make( 'div', { className: 'ses-map' } );
 	const mapBox = make( 'div', { hidden: true }, note, canvas, remove );
-	box.append( list, open, mapBox );
+	box.append( open, mapBox );
 
 	const load = ( () => {
 		let ready = null;
@@ -153,7 +182,7 @@
 		}
 	};
 
-	const typeIn = ( text ) => {
+	const typeIn = ( input, text ) => {
 		Object.getOwnPropertyDescriptor( HTMLInputElement.prototype, 'value' ).set.call( input, text );
 		input.dispatchEvent( new Event( 'input', { bubbles: true } ) );
 	};
@@ -170,7 +199,7 @@
 			const [ near ] = await get( 'reverse', { lat, lon: lng } );
 			if ( near && ! input.value.trim() ) {
 				pin = { ...pin, ...parts( near ) };
-				typeIn( label( near ) );
+				typeIn( input, addressOf( near ) );
 				save();
 			}
 		} catch ( e ) {}
@@ -206,114 +235,159 @@
 		remove.hidden = ! marker;
 	} );
 
-	let results = [];
-	let active = -1;
-	let timer = null;
-	let asked = 0;
-	const close = () => {
-		list.hidden = true;
-		active = -1;
-		asked++;
-		clearTimeout( timer );
-		input?.setAttribute( 'aria-expanded', 'false' );
-		input?.removeAttribute( 'aria-activedescendant' );
-	};
+	let venue = null;
 	const pick = async ( item ) => {
-		close();
 		pin = { lat: item.lat, lon: item.lon, ...parts( item ) };
-		typeIn( label( item ) );
-		close();
+		typeIn( input, addressOf( item ) );
 		save();
 		await showMap( [ item.lat, item.lon ], 17 );
 		if ( map && pin ) {
 			place( pin.lat, pin.lon );
 		}
 	};
-	const mark = ( index ) => {
-		active = index;
-		[ ...list.querySelectorAll( '[role=option]' ) ].forEach( ( row, i ) => row.setAttribute( 'aria-selected', i === index ) );
-		input.setAttribute( 'aria-activedescendant', 'ses-place-' + index );
-	};
-	const suggest = async () => {
-		const mine = ++asked;
-		try {
-			results = await search( input.value );
-		} catch ( e ) {
-			results = [];
-		}
-		if ( mine !== asked || document.activeElement !== input ) {
-			return;
-		}
-		if ( ! results.length ) {
+
+	/* A list of suggestions under a text box. */
+	const suggestions = ( id, find, chosen, typed = () => {} ) => {
+		const list = make( 'ul', { className: 'ses-places', id, hidden: true } );
+		list.setAttribute( 'role', 'listbox' );
+		const holder = make( 'div', { className: 'ses-places-at' }, list );
+		let field = null;
+		let results = [];
+		let active = -1;
+		let timer = null;
+		let asked = 0;
+
+		const close = () => {
+			list.hidden = true;
+			active = -1;
+			asked++;
+			clearTimeout( timer );
+			field?.setAttribute( 'aria-expanded', 'false' );
+			field?.removeAttribute( 'aria-activedescendant' );
+		};
+		const choose = ( item ) => {
 			close();
-			return;
-		}
-		list.replaceChildren( ...results.map( ( item, i ) => {
-			const row = make( 'li', { id: 'ses-place-' + i, textContent: label( item ) } );
-			row.setAttribute( 'role', 'option' );
-			row.addEventListener( 'mousedown', ( event ) => event.preventDefault() );
-			row.addEventListener( 'click', () => pick( item ) );
-			return row;
-		} ), make( 'li', { className: 'ses-places-by', textContent: 'Powered by Geoapify' } ) );
-		list.lastChild.setAttribute( 'role', 'presentation' );
-		active = -1;
-		list.hidden = false;
-		input.setAttribute( 'aria-expanded', 'true' );
+			chosen( item );
+			close();
+		};
+		const mark = ( index ) => {
+			active = index;
+			[ ...list.querySelectorAll( '[role=option]' ) ].forEach( ( row, i ) => row.setAttribute( 'aria-selected', i === index ) );
+			field.setAttribute( 'aria-activedescendant', id + '-' + index );
+		};
+		const suggest = async () => {
+			const mine = ++asked;
+			try {
+				results = await find( field.value );
+			} catch ( e ) {
+				results = [];
+			}
+			if ( mine !== asked || document.activeElement !== field ) {
+				return;
+			}
+			if ( ! results.length ) {
+				close();
+				return;
+			}
+			list.replaceChildren( ...results.map( ( item, i ) => {
+				const row = make( 'li', { id: id + '-' + i } );
+				if ( item.result_type === 'amenity' && item.name ) {
+					row.append( make( 'b', { textContent: item.name } ), make( 'span', { textContent: addressOf( item ) } ) );
+				} else {
+					row.textContent = label( item );
+				}
+				row.setAttribute( 'role', 'option' );
+				row.addEventListener( 'mousedown', ( event ) => event.preventDefault() );
+				row.addEventListener( 'click', () => choose( item ) );
+				return row;
+			} ), make( 'li', { className: 'ses-places-by', textContent: 'Powered by Geoapify' } ) );
+			list.lastChild.setAttribute( 'role', 'presentation' );
+			active = -1;
+			list.hidden = false;
+			field.setAttribute( 'aria-expanded', 'true' );
+		};
+		const onInput = ( event ) => {
+			if ( ! event.isTrusted ) {
+				return; // Filled in by us.
+			}
+			typed();
+			clearTimeout( timer );
+			timer = setTimeout( suggest, 300 );
+		};
+		const onKey = ( event ) => {
+			if ( list.hidden ) {
+				return;
+			}
+			if ( event.key === 'ArrowDown' || event.key === 'ArrowUp' ) {
+				event.preventDefault();
+				mark( ( active + ( event.key === 'ArrowDown' ? 1 : active < 0 ? 0 : -1 ) + results.length ) % results.length );
+			} else if ( event.key === 'Enter' && active >= 0 ) {
+				event.preventDefault();
+				choose( results[ active ] );
+			} else if ( event.key === 'Escape' ) {
+				close();
+			}
+		};
+		return ( next ) => {
+			const row = next.closest( '.wc-block-components-text-input' );
+			if ( row.nextElementSibling !== holder ) {
+				row.after( holder );
+			}
+			if ( next === field ) {
+				return;
+			}
+			field = next;
+			field.autocomplete = 'off';
+			field.setAttribute( 'role', 'combobox' );
+			field.setAttribute( 'aria-autocomplete', 'list' );
+			field.setAttribute( 'aria-controls', id );
+			field.setAttribute( 'aria-expanded', 'false' );
+			field.addEventListener( 'input', onInput );
+			field.addEventListener( 'keydown', onKey );
+			field.addEventListener( 'blur', close );
+		};
 	};
 
-	const onInput = ( event ) => {
-		if ( ! event.isTrusted ) {
-			return; // Filled in by us.
+	const onAddress = suggestions( 'ses-places', search, ( item ) => {
+		if ( item.result_type === 'amenity' && item.name && venue && ! venue.value.trim() ) {
+			typeIn( venue, item.name );
 		}
+		pick( item );
+	}, () => {
 		// A different street was typed, so the old pin is for somewhere else.
 		const text = input.value.toLowerCase();
 		if ( pin && ( ! text.trim() || ( pin.street && ! text.includes( pin.street.toLowerCase() ) ) ) ) {
 			unpin();
 		}
-		clearTimeout( timer );
-		timer = setTimeout( suggest, 300 );
-	};
-	const onKey = ( event ) => {
-		if ( list.hidden ) {
-			return;
-		}
-		if ( event.key === 'ArrowDown' || event.key === 'ArrowUp' ) {
-			event.preventDefault();
-			mark( ( active + ( event.key === 'ArrowDown' ? 1 : active < 0 ? 0 : -1 ) + results.length ) % results.length );
-		} else if ( event.key === 'Enter' && active >= 0 ) {
-			event.preventDefault();
-			pick( results[ active ] );
-		} else if ( event.key === 'Escape' ) {
-			close();
-		}
-	};
+	} );
+	const onVenue = suggestions( 'ses-venues', searchVenues, ( item ) => {
+		typeIn( venue, item.name );
+		pick( item );
+	} );
 
-	// React draws the field, and may draw it again: keep our part right under it.
+	// React draws the fields, and may draw them again: keep our parts right under them.
+	const fieldFor = ( name ) => document.querySelector( '.wc-block-checkout input[id$="ses-' + name + '"], .wc-block-checkout input[id$="ses/' + name + '"]' );
 	const attach = () => {
-		const field = document.querySelector( '.wc-block-checkout input[id$="ses-venue-address"], .wc-block-checkout input[id$="ses/venue-address"]' );
+		const field = fieldFor( 'venue-address' );
 		if ( ! field ) {
 			return;
 		}
-		const row = field.closest( '.wc-block-components-text-input' );
-		if ( row.nextElementSibling !== box ) {
-			row.after( box );
-		}
-		if ( field === input ) {
-			return;
-		}
 		input = field;
-		input.autocomplete = 'off';
-		input.setAttribute( 'role', 'combobox' );
-		input.setAttribute( 'aria-autocomplete', 'list' );
-		input.setAttribute( 'aria-controls', 'ses-places' );
-		input.setAttribute( 'aria-expanded', 'false' );
-		input.addEventListener( 'input', onInput );
-		input.addEventListener( 'keydown', onKey );
-		input.addEventListener( 'blur', close );
-		if ( pin && ! map ) {
+		onAddress( field );
+		const holder = field.closest( '.wc-block-components-text-input' ).nextElementSibling;
+		if ( holder.nextElementSibling !== box ) {
+			holder.after( box );
+		}
+		venue = fieldFor( 'venue' );
+		if ( venue ) {
+			onVenue( venue );
+		}
+		if ( pin && ! map && ! restoring ) {
+			restoring = true;
 			showMap( [ pin.lat, pin.lon ], 17 ).then( () => map && pin && place( pin.lat, pin.lon ) );
 		}
 	};
+	let restoring = false;
 	let waiting = null;
 	wp.data.subscribe( () => {
 		clearTimeout( waiting );

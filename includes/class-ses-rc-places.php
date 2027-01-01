@@ -62,8 +62,8 @@ class SES_RC_Places {
 		wp_add_inline_style(
 			'ses-rc-places',
 			'.ses-venue{position:relative;width:100%;flex:0 0 100%;margin-top:8px}'
-			. '.ses-places{position:absolute;z-index:1100;top:-8px;left:0;right:0;margin:0;padding:0;list-style:none;background:#fff;color:#222;border:1px solid #888;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.18);overflow:hidden}'
-			. '.ses-places[hidden]{display:none}.ses-places li{margin:0;padding:11px 14px;font-size:15px;line-height:1.35;cursor:pointer}'
+			. '.ses-places-at{position:relative;width:100%;flex:0 0 100%;height:0;margin:0!important}.ses-places{position:absolute;z-index:1100;top:0;left:0;right:0;margin:0!important;padding:0!important;list-style:none;background:#fff;color:#222;border:1px solid #888;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.18);overflow:hidden}'
+			. '.ses-places[hidden]{display:none}.ses-places b,.ses-places span{display:block}.ses-places span{font-size:13px;color:#555}.ses-places li{margin:0;padding:11px 14px;font-size:15px;line-height:1.35;cursor:pointer}'
 			. '.ses-places li:hover,.ses-places li[aria-selected=true]{background:#eef0ff}.ses-places .ses-places-by{cursor:default;background:#fff!important;color:#666;font-size:12px;padding:6px 14px;border-top:1px solid #eee}'
 			. '.ses-pin-open{background:none!important;border:0;padding:4px 0;color:#0300B4!important;font-size:15px;text-decoration:underline;cursor:pointer;box-shadow:none}'
 			. '.ses-pin-open[hidden]{display:none}.ses-pin-note{margin:4px 0 8px;font-size:14px}.ses-map{height:280px;border:1px solid #888;border-radius:4px;z-index:0}'

@@ -190,8 +190,8 @@ class SES_RC_Shop {
 		$fields = array(
 			self::FIELD_START   => array( 'Hire start date', 'date', true ),
 			self::FIELD_END     => array( 'Hire end date', 'date', true ),
-			self::FIELD_ADDRESS => array( 'Event address (street and suburb)', 'text', true ),
 			self::FIELD_VENUE   => array( 'Venue name', 'text', false ),
+			self::FIELD_ADDRESS => array( 'Event address (street and suburb)', 'text', true ),
 		);
 		foreach ( $fields as $id => list( $label, $type, $required ) ) {
 			$field = array(
