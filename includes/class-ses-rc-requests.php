@@ -257,7 +257,9 @@ class SES_RC_Requests {
 		if ( SES_RC_Guest::is_guest_order( $order ) ) {
 			$lines[] = '';
 			$lines[] = SES_RC_Guest::summary( $order );
-			$lines[] = 'NEXT STEP: check availability and price in Rentman, then open the order below and press Confirm or Decline. If the price changed, edit it on the order first.';
+			$lines[] = SES_RC_Watch::enabled() && 1 === (int) SES_RC_Settings::get( 'live_requests' )
+				? 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. The website does the rest. If you can\'t do the job, set it to Cancelled.'
+				: 'NEXT STEP: check availability and price in Rentman, then open the order below and press Confirm or Decline. If the price changed, edit it on the order first.';
 		}
 		$lines[] = '';
 		$lines[] = SES_RC_Staff::url( $order );
