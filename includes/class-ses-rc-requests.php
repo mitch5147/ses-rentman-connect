@@ -74,6 +74,8 @@ class SES_RC_Requests {
 		$who     = '' !== $company ? $company : trim( $first . ' ' . $last );
 
 		$lines  = array();
+		$total  = 0.0; // Ex GST: Rentman's "Proposed price" on the request.
+		$days   = (int) $start->diff( $end )->days + 1;
 		$remark = array( 'Website hire request #' . $order->get_order_number() );
 
 		foreach ( $order->get_items() as $item ) {
@@ -93,15 +95,23 @@ class SES_RC_Requests {
 				$on_request ? ' - PRICE ON REQUEST / may need training' : ''
 			);
 
-			$line = array(
-				'name'       => $item->get_name(),
-				'quantity'   => $qty,
-				'unit_price' => $unit,
-			);
-			if ( $product && ! $on_request && SES_RC_Guest::is_guest_order( $order ) ) {
-				// Same hire-length factor as the amount held on the card, so Rentman's price matches it.
-				$line['factor'] = (string) SES_RC_Guest::factor( $product, (int) $start->diff( $end )->days + 1 );
+			// Rentman shows quantity_total on a request line, and prices a line as unit price x quantity x factor.
+			// Without quantity_total the line showed 0, and without a factor it added nothing to the price (test 800).
+			$factor = ( $product && ! $on_request ) ? SES_RC_Guest::factor( $product, $days ) : 1.0;
+			if ( $on_request ) {
+				$unit = 0.0;
 			}
+			$line = array(
+				'name'           => $item->get_name(),
+				'quantity'       => $qty,
+				'quantity_total' => $qty,
+				'unit_price'     => $unit,
+				'factor'         => (string) $factor,
+			);
+			if ( $on_request ) {
+				$line['external_remark'] = 'Price on request / may need training';
+			}
+			$total += $unit * $qty * $factor;
 			if ( $rentman_id ) {
 				$line['linked_equipment'] = '/equipment/' . $rentman_id;
 			}
@@ -137,6 +147,7 @@ class SES_RC_Requests {
 			'remark'                    => implode( "\n", $remark ),
 			'linked_contact'            => null,
 			'external_reference'        => (int) $order->get_id(),
+			'price'                     => round( $total, 2 ),
 		);
 
 		return array(
@@ -187,6 +198,21 @@ class SES_RC_Requests {
 			$result = $this->api->post( '/projectrequests/' . $request_id . '/projectrequestequipment', $line );
 			if ( is_wp_error( $result ) ) {
 				$failed_lines[] = $line['name'] . ': ' . $result->get_error_message();
+			}
+		}
+
+		// Read the lines back, so a line Rentman accepted but didn't keep is noticed.
+		$saved = $this->api->get_one( '/projectrequests/' . $request_id );
+		$back  = $this->api->get( '/projectrequests/' . $request_id . '/projectrequestequipment' );
+		if ( ! is_wp_error( $back ) ) {
+			$got = array();
+			foreach ( (array) ( $back['data'] ?? array() ) as $row ) {
+				$got[] = sprintf( '%s x %s', $row['quantity_total'] ?? ( $row['quantity'] ?? '?' ), $row['name'] ?? '?' );
+			}
+			$price = ( ! is_wp_error( $saved ) && isset( $saved['price'] ) ) ? ' Proposed price in Rentman: $' . number_format( (float) $saved['price'], 2 ) . ' ex GST.' : '';
+			$order->add_order_note( 'Rentman has ' . count( $got ) . ' of ' . count( $payload['lines'] ) . ' equipment lines: ' . implode( '; ', $got ) . '.' . $price );
+			if ( count( $got ) < count( $payload['lines'] ) && ! $failed_lines ) {
+				$failed_lines[] = sprintf( 'Rentman kept %d of %d lines', count( $got ), count( $payload['lines'] ) );
 			}
 		}
 
