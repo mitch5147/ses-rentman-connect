@@ -184,7 +184,7 @@ class SES_RC_Admin {
 		$this->guard( 'ses_rc_test_connection' );
 
 		$start   = microtime( true );
-		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'in_shop' ) );
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'in_shop', 'price' ) );
 
 		if ( is_wp_error( $records ) ) {
 			$this->finish(
@@ -208,6 +208,11 @@ class SES_RC_Admin {
 		}
 		if ( $sample ) {
 			$lines[] = 'First few webshop items: ' . implode( ', ', $sample );
+		}
+		if ( $records && ! array_key_exists( 'price', $records[0] ) ) {
+			$lines[] = 'Prices: NOT sent. Regenerate the Rentman token with the "v1fields:financial_prices" scope, or website prices will not update.';
+		} elseif ( $records ) {
+			$lines[] = 'Prices: OK.';
 		}
 
 		// Field names on one full webshop item, to confirm what the sync reads.

@@ -146,6 +146,10 @@ class SES_RC_Sync {
 
 		$in_shop = array_values( array_filter( $records, static fn( $r ) => ! empty( $r['in_shop'] ) ) );
 
+		if ( $in_shop && ! array_key_exists( 'price', $in_shop[0] ) ) {
+			$this->set_status( array( 'errors' => array( 'Rentman did not send prices: the API token needs the "v1fields:financial_prices" scope. Prices on the website were left unchanged.' ) ) );
+		}
+
 		// Safety: never hide the whole shop because of an empty or unexpected answer.
 		if ( ! $in_shop ) {
 			$this->set_status(
@@ -236,7 +240,10 @@ class SES_RC_Sync {
 		$product->set_name( '' !== $name ? $name : 'Rentman item ' . $rentman_id );
 		$product->set_status( 'publish' );
 		$product->set_catalog_visibility( 'visible' );
-		$product->set_regular_price( wc_format_decimal( (string) ( $record['price'] ?? '0' ) ) );
+		// "price" is only sent when the token has the v1fields:financial_prices scope. Never zero a price because it's missing.
+		if ( array_key_exists( 'price', $record ) && null !== $record['price'] ) {
+			$product->set_regular_price( wc_format_decimal( (string) $record['price'] ) );
+		}
 		$product->set_sale_price( '' );
 		$product->set_featured( ! empty( $record['shop_featured'] ) );
 		$product->set_virtual( true ); // Hire items are not shipped through WooCommerce.

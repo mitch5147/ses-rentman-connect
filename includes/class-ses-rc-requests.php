@@ -119,6 +119,7 @@ class SES_RC_Requests {
 			'language'                  => 'en',
 			'remark'                    => implode( "\n", $remark ),
 			'linked_contact'            => null,
+			'external_reference'        => (int) $order->get_id(),
 		);
 
 		return array(
