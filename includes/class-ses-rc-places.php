@@ -66,7 +66,9 @@ class SES_RC_Places {
 			. '.ses-places[hidden]{display:none}.ses-places b,.ses-places span{display:block}.ses-places span{font-size:13px;color:#555}.ses-places li{margin:0;padding:11px 14px;font-size:15px;line-height:1.35;cursor:pointer}'
 			. '.ses-places li:hover,.ses-places li[aria-selected=true]{background:#eef0ff}.ses-places .ses-places-by{cursor:default;background:#fff!important;color:#666;font-size:12px;padding:6px 14px;border-top:1px solid #eee}'
 			. '.ses-pin-open{background:none!important;border:0;padding:4px 0;color:#0300B4!important;font-size:15px;text-decoration:underline;cursor:pointer;box-shadow:none}'
-			. '.ses-pin-open[hidden]{display:none}.ses-pin-note{margin:4px 0 8px;font-size:14px}.ses-map{height:280px;border:1px solid #888;border-radius:4px;z-index:0}'
+			. '.ses-ask{font-size:14px;line-height:1.4;color:#222}.ses-ask p{margin:4px 0 10px!important}.ses-ask div{display:flex;gap:8px}.ses-ask button{flex:1;padding:9px 6px;border-radius:4px;font-size:14px;font-weight:600;line-height:1.2;cursor:pointer;box-shadow:none}'
+			. '.ses-ask .ses-yes{background:#0B8A43!important;color:#fff!important;border:1px solid #0B8A43}.ses-ask .ses-back{background:#fff!important;color:#222!important;border:1px solid #888}'
+			. '.ses-pin-open[hidden]{display:none}.ses-pin-note{margin:4px 0 8px;font-size:14px}.ses-map{height:340px;border:1px solid #888;border-radius:4px;z-index:0}'
 		);
 	}
 

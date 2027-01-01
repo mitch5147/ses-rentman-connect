@@ -129,7 +129,9 @@
 
 	const box = make( 'div', { className: 'ses-venue' } );
 	const open = make( 'button', { type: 'button', className: 'ses-pin-open', textContent: '📍 Drop a pin on the map' } );
-	const note = make( 'p', { className: 'ses-pin-note', textContent: 'Drag the pin, or tap the map, to show the exact spot.' } );
+	const HINT = 'Drag the pin, or tap the map, to show the exact spot.';
+	const note = make( 'p', { className: 'ses-pin-note', textContent: HINT } );
+	note.setAttribute( 'role', 'status' );
 	const remove = make( 'button', { type: 'button', className: 'ses-pin-open', textContent: 'Remove pin' } );
 	const canvas = make( 'div', { className: 'ses-map' } );
 	const mapBox = make( 'div', { hidden: true }, note, canvas, remove );
@@ -187,22 +189,60 @@
 		input.dispatchEvent( new Event( 'input', { bubbles: true } ) );
 	};
 
-	// The pin was dropped by hand. Fill in the address only if there isn't one: the customer's own words win.
+	// The pin was moved by hand: say where it is now and ask if that's right. It's saved straight away, and can be put back.
+	let before = null; // Where things were before the first move that isn't confirmed yet.
+	let moves = 0;
+	const settled = ( text ) => {
+		before = null;
+		moves++;
+		marker?.closePopup().unbindPopup();
+		note.textContent = text || HINT;
+	};
 	const dropped = async ( { lat, lng } ) => {
+		const move = ++moves;
+		before = before || { pin, text: input.value };
 		pin = { ...( pin || {} ), lat, lon: lng };
 		place( lat, lng );
 		save();
-		if ( input.value.trim() ) {
+
+		const where = make( 'p', { textContent: 'Finding the nearest address…' } );
+		const yes = make( 'button', { type: 'button', className: 'ses-yes', textContent: 'Yes, that\'s right' } );
+		const back = make( 'button', { type: 'button', className: 'ses-back', textContent: before.pin ? 'Put it back' : 'Remove pin' } );
+		const ask = make( 'div', { className: 'ses-ask' }, make( 'b', { textContent: 'Is the pin in the right spot?' } ), where, make( 'div', {}, yes, back ) );
+		yes.addEventListener( 'click', () => settled( '✓ Pin confirmed. You can still drag it if you need to.' ) );
+		back.addEventListener( 'click', () => {
+			const old = before;
+			settled();
+			if ( input.value !== old.text ) {
+				typeIn( input, old.text );
+			}
+			if ( ! old.pin ) {
+				unpin();
+				return;
+			}
+			pin = old.pin;
+			place( pin.lat, pin.lon );
+			map.panTo( [ pin.lat, pin.lon ] );
+			save();
+		} );
+		note.textContent = HINT;
+		marker.unbindPopup().bindPopup( ask, { closeButton: false, closeOnClick: false, autoClose: false, closeOnEscapeKey: false, offset: [ 0, -36 ], minWidth: 210, maxWidth: 250 } ).openPopup();
+
+		let near = null;
+		try {
+			[ near ] = await get( 'reverse', { lat, lon: lng } );
+		} catch ( e ) {}
+		if ( move !== moves ) {
 			return;
 		}
-		try {
-			const [ near ] = await get( 'reverse', { lat, lon: lng } );
-			if ( near && ! input.value.trim() ) {
-				pin = { ...pin, ...parts( near ) };
-				typeIn( input, addressOf( near ) );
-				save();
-			}
-		} catch ( e ) {}
+		where.textContent = near ? 'You moved it near ' + label( near ) : 'You moved it to a spot with no address nearby.';
+		marker.getPopup()?.update();
+		// Fill in the address only if there isn't one: the customer's own words win.
+		if ( near && ! input.value.trim() ) {
+			pin = { ...pin, ...parts( near ) };
+			typeIn( input, addressOf( near ) );
+			save();
+		}
 	};
 
 	const parts = ( item ) => ( {
@@ -213,6 +253,7 @@
 	} );
 
 	const unpin = () => {
+		settled();
 		pin = null;
 		marker?.remove();
 		marker = null;
@@ -237,6 +278,7 @@
 
 	let venue = null;
 	const pick = async ( item ) => {
+		settled();
 		pin = { lat: item.lat, lon: item.lon, ...parts( item ) };
 		typeIn( input, addressOf( item ) );
 		save();
