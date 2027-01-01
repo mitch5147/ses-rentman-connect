@@ -32,6 +32,14 @@ class SES_RC_Watch {
 	const LAST_OPTION     = 'ses_rc_watch_last';    // array( 'at' => time, 'checked' => n, 'error' => '' ).
 
 	// Order meta.
+	// Rentman's screen and its API use different names: what people see => what the API can send for it.
+	const SAME_STATUS = array(
+		'cancelled'   => array( 'canceled' ),
+		'canceled'    => array( 'cancelled' ),
+		'in progress' => array( 'prepped', 'on location', 'returned' ),
+		'complete'    => array( 'completed', 'rounded' ),
+	);
+
 	const META_PROJECT = '_ses_rc_project_id';
 	const META_STATE   = '_ses_rc_rm_state';   // "" waiting | confirmed | cancelled | skipped | zero.
 	const META_HASH    = '_ses_rc_rm_hash';    // Fingerprint of the job's lines and totals when last matched.
@@ -351,6 +359,11 @@ class SES_RC_Watch {
 		$name = strtolower( trim( $name ) );
 		foreach ( array( 'confirmed' => 'confirm_statuses', 'later' => 'later_statuses', 'cancelled' => 'cancel_statuses' ) as $stage => $key ) {
 			$list = array_map( static fn( $n ) => strtolower( trim( $n ) ), explode( ',', (string) SES_RC_Settings::get( $key ) ) );
+			foreach ( self::SAME_STATUS as $shown => $sent ) {
+				if ( in_array( $shown, $list, true ) ) {
+					$list = array_merge( $list, $sent );
+				}
+			}
 			if ( '' !== $name && in_array( $name, $list, true ) ) {
 				return $stage;
 			}
