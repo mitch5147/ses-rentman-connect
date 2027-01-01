@@ -26,9 +26,8 @@ class SES_RC_Shop {
 		add_filter( 'woocommerce_cart_item_subtotal', array( $this, 'cart_item_price' ), 20, 2 );
 		add_action( 'woocommerce_before_calculate_totals', array( $this, 'zero_request_items' ), 20 );
 
-		// No payment, request wording.
-		add_filter( 'woocommerce_cart_needs_payment', '__return_false' );
-		add_filter( 'woocommerce_order_needs_payment', '__return_false' );
+		// Request wording.
+		// Whether a card is needed (guests only) is decided in class-ses-rc-guest.php.
 		add_filter( 'woocommerce_order_button_text', static fn() => 'Send hire request' );
 		add_action( 'woocommerce_before_cart', array( $this, 'notice' ) );
 		add_action( 'woocommerce_before_checkout_form', array( $this, 'notice' ) );
@@ -36,6 +35,7 @@ class SES_RC_Shop {
 		// Hire dates and venue: block checkout.
 		add_action( 'woocommerce_init', array( $this, 'register_block_fields' ) );
 		add_action( 'woocommerce_validate_additional_field', array( $this, 'validate_block_field' ), 10, 3 );
+		add_action( 'woocommerce_blocks_validate_location_order_fields', array( $this, 'validate_block_dates' ), 10, 2 );
 
 		// Hire dates and venue: classic checkout.
 		add_action( 'woocommerce_after_order_notes', array( $this, 'classic_fields' ) );
@@ -128,6 +128,17 @@ class SES_RC_Shop {
 	public function validate_block_field( WP_Error $errors, $key, $value ): void {
 		if ( in_array( $key, array( self::FIELD_START, self::FIELD_END ), true ) && null === self::parse_date( (string) $value ) ) {
 			$errors->add( 'ses_bad_date', 'Please enter hire dates as DD/MM/YYYY.' );
+		}
+	}
+
+	public function validate_block_dates( WP_Error $errors, $fields ): void {
+		$start = self::parse_date( (string) ( $fields[ self::FIELD_START ] ?? '' ) );
+		$end   = self::parse_date( (string) ( $fields[ self::FIELD_END ] ?? '' ) );
+		if ( $start && $start < new DateTimeImmutable( 'today', wp_timezone() ) ) {
+			$errors->add( 'ses_past_date', 'The hire start date has already passed.' );
+		}
+		if ( $start && $end && $end < $start ) {
+			$errors->add( 'ses_date_order', 'The hire end date must be on or after the start date.' );
 		}
 	}
 

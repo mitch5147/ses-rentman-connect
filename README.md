@@ -3,7 +3,7 @@
 WordPress plugin that connects a WooCommerce hire shop to [Rentman](https://rentman.io):
 
 - Syncs Rentman equipment marked "In webshop" into WooCommerce products (preview first, never deletes).
-- Turns the cart into a hire list: hire dates and venue at checkout, no payment.
+- Turns the cart into a hire list: hire dates and venue at checkout, no payment for account holders.
 - Asks customers to create an account, with their contact details, before checkout (see below).
 - Sends each hire request to Rentman as a project request (test mode by default).
 - Updates itself from this repository's releases.
@@ -23,3 +23,11 @@ Install: download `ses-rentman-connect.zip` from the latest release, then Plugin
 Switch these on when setting up a site (WooCommerce > Settings > Accounts & Privacy): account creation on the My account page, and customers choosing their own password. Set the checkout block's Company field to optional, otherwise checkout clears the company name given at sign-up, and its Phone field to required.
 
 Google and Apple sign-in: paste the keys on WooCommerce > Customer sign-in, which also shows the return address each one needs. A button only appears once its keys are saved. No add-on is needed. Apple needs a paid Apple Developer account, and the sending email domain registered there so mail reaches customers who hide their address.
+
+## Guest booking with a card hold
+
+Install and connect the official WooCommerce Stripe plugin. "Book as a guest" then appears at the sign-up step; it stays hidden while Stripe is off. No Stripe settings need changing: this plugin makes checkout hold the card (never charge it), and offers cards only.
+
+- The total is the day rate times Rentman's factor for the number of hire days, or times the number of days where Rentman has no factor.
+- On the order, Confirm charges the card and Decline releases it. A hold lasts about 7 days; the "Request emails to" address gets a reminder 2 days and 1 day before it runs out.
+- If there is no usable hold (ran out, total went up, or a "Price on request" item), Confirm emails the guest a link to pay instead.

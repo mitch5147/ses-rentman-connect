@@ -43,6 +43,9 @@ class SES_RC_Requests {
 		if ( ! $order instanceof WC_Order || $order->get_meta( '_ses_rc_queued' ) ) {
 			return;
 		}
+		if ( SES_RC_Guest::awaits_card( $order ) ) {
+			return; // Sent once the card is held, so a declined card never becomes a request.
+		}
 		$order->update_meta_data( '_ses_rc_queued', '1' );
 		$order->save();
 
@@ -102,6 +105,10 @@ class SES_RC_Requests {
 		}
 
 		$abn = $order->get_customer_id() ? (string) get_user_meta( $order->get_customer_id(), SES_RC_Accounts::META_ABN, true ) : '';
+		if ( SES_RC_Guest::is_guest_order( $order ) ) {
+			$abn      = SES_RC_Guest::abn( $order );
+			$remark[] = SES_RC_Guest::summary( $order );
+		}
 		if ( '' !== $abn ) {
 			$remark[] = 'ABN: ' . $abn;
 		}
@@ -146,7 +153,7 @@ class SES_RC_Requests {
 		if ( ! SES_RC_Settings::live() ) {
 			$order->update_meta_data( self::META_STATE, 'test' );
 			$order->add_order_note( 'Hire request received. TEST MODE: not sent to Rentman. The request that would be sent is in the "Rentman request" box.' );
-			$order->update_status( 'on-hold' );
+			$this->put_on_hold( $order );
 			$order->save();
 			$this->email( $order, 'Test hire request saved (not sent to Rentman)' );
 			return;
@@ -162,7 +169,7 @@ class SES_RC_Requests {
 				$order->update_meta_data( self::META_STATE, 'failed' );
 				$this->email( $order, 'ACTION NEEDED: hire request could not be sent to Rentman' );
 			}
-			$order->update_status( 'on-hold' );
+			$this->put_on_hold( $order );
 			$order->save();
 			return;
 		}
@@ -186,9 +193,16 @@ class SES_RC_Requests {
 			$order->update_meta_data( self::META_STATE, 'sent' );
 			$order->add_order_note( 'Sent to Rentman as project request #' . $request_id . '.' );
 		}
-		$order->update_status( 'on-hold' );
+		$this->put_on_hold( $order );
 		$order->save();
 		$this->email( $order, 'New website hire request' . ( $failed_lines ? ' (check equipment lines)' : '' ) );
+	}
+
+	/** A guest's card payment decides the status of their order; everyone else's waits on hold. */
+	private function put_on_hold( WC_Order $order ): void {
+		if ( ! SES_RC_Guest::payment_sets_status( $order ) && ! $order->has_status( array( 'cancelled', 'refunded', 'completed' ) ) ) {
+			$order->update_status( 'on-hold' );
+		}
 	}
 
 	private function email( WC_Order $order, string $subject ): void {
@@ -205,6 +219,11 @@ class SES_RC_Requests {
 		);
 		foreach ( $order->get_items() as $item ) {
 			$lines[] = $item->get_quantity() . ' x ' . $item->get_name();
+		}
+		if ( SES_RC_Guest::is_guest_order( $order ) ) {
+			$lines[] = '';
+			$lines[] = SES_RC_Guest::summary( $order );
+			$lines[] = 'NEXT STEP: open the order and press Confirm or Decline.';
 		}
 		$lines[] = '';
 		$lines[] = $order->get_edit_order_url();

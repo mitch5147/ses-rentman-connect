@@ -58,7 +58,7 @@ class SES_RC_Accounts {
 		if ( ! is_checkout() || is_wc_endpoint_url() || WC()->cart->is_empty() ) {
 			return;
 		}
-		if ( is_user_logged_in() && ! self::needs_details( get_current_user_id() ) ) {
+		if ( SES_RC_Guest::is_guest() || ( is_user_logged_in() && ! self::needs_details( get_current_user_id() ) ) ) {
 			return;
 		}
 		nocache_headers();
