@@ -98,6 +98,10 @@ class SES_RC_Requests {
 				'quantity'   => $qty,
 				'unit_price' => $unit,
 			);
+			if ( $product && ! $on_request && SES_RC_Guest::is_guest_order( $order ) ) {
+				// Same hire-length factor as the amount held on the card, so Rentman's price matches it.
+				$line['factor'] = (string) SES_RC_Guest::factor( $product, (int) $start->diff( $end )->days + 1 );
+			}
 			if ( $rentman_id ) {
 				$line['linked_equipment'] = '/equipment/' . $rentman_id;
 			}
@@ -223,7 +227,7 @@ class SES_RC_Requests {
 		if ( SES_RC_Guest::is_guest_order( $order ) ) {
 			$lines[] = '';
 			$lines[] = SES_RC_Guest::summary( $order );
-			$lines[] = 'NEXT STEP: open the order and press Confirm or Decline.';
+			$lines[] = 'NEXT STEP: check availability and price in Rentman, then open the order below and press Confirm or Decline. If the price changed, edit it on the order first.';
 		}
 		$lines[] = '';
 		$lines[] = $order->get_edit_order_url();
