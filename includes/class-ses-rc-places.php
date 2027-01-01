@@ -10,6 +10,7 @@ class SES_RC_Places {
 	const KEY_OPTION  = 'ses_rc_geoapify_key';
 	const SESSION_PIN = 'ses_venue_pin';
 	const META_PIN    = '_ses_venue_pin';
+	const TRY_HOOK    = 'ses_rc_try_places';
 
 	public static function key(): string {
 		return (string) get_option( self::KEY_OPTION, '' );
@@ -20,6 +21,7 @@ class SES_RC_Places {
 		add_action( 'woocommerce_init', array( $this, 'accept_pin' ) );
 		add_action( 'woocommerce_store_api_checkout_update_order_meta', array( $this, 'keep_pin' ) );
 		add_action( 'woocommerce_cart_emptied', array( $this, 'forget_pin' ) );
+		add_action( self::TRY_HOOK, array( $this, 'try_searches' ), 10, 2 );
 		if ( '' === self::key() ) {
 			return;
 		}
@@ -131,6 +133,35 @@ class SES_RC_Places {
 			);
 		}
 		return array( 'location_mailing_street' => $address );
+	}
+
+	/**
+	 * Runs searches with the saved key and keeps what came back in the option ses_rc_places_try, to see what Geoapify knows.
+	 * wp cron event schedule ses_rc_try_places now --texts="Sydney Town Hall|Carriageworks" --type=amenity
+	 */
+	public function try_searches( $texts = '', $type = '' ): void {
+		$out = array();
+		foreach ( array_slice( array_filter( array_map( 'trim', explode( '|', (string) $texts ) ) ), 0, 20 ) as $text ) {
+			$args = array(
+				'text'   => rawurlencode( $text ),
+				'filter' => 'countrycode:au',
+				'bias'   => 'proximity:151.2093,-33.8688',
+				'limit'  => 4,
+				'format' => 'json',
+				'apiKey' => rawurlencode( self::key() ),
+			);
+			if ( '' !== (string) $type ) {
+				$args['type'] = sanitize_key( $type );
+			}
+			$reply = wp_remote_get( add_query_arg( $args, 'https://api.geoapify.com/v1/geocode/autocomplete' ), array( 'timeout' => 10, 'headers' => array( 'Referer' => home_url( '/' ), 'Origin' => home_url() ) ) );
+			$data  = is_wp_error( $reply ) ? null : json_decode( wp_remote_retrieve_body( $reply ), true );
+			$code  = is_wp_error( $reply ) ? 'failed' : wp_remote_retrieve_response_code( $reply );
+			$out[ $text ] = array( $code );
+			foreach ( $data['results'] ?? array() as $row ) {
+				$out[ $text ][] = ( $row['result_type'] ?? '' ) . ': ' . ( $row['name'] ?? '-' ) . ' > ' . ( $row['formatted'] ?? '' );
+			}
+		}
+		update_option( 'ses_rc_places_try', $out, false );
 	}
 
 	/** One real lookup, so a wrong key shows up when it's pasted and not at someone's checkout. */
