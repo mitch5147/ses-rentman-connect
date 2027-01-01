@@ -83,6 +83,12 @@ class SES_RC_Guest {
 		foreach ( array( 'on_hold', 'processing', 'completed', 'cancelled', 'failed' ) as $type ) {
 			add_filter( 'woocommerce_email_enabled_customer_' . $type . '_order', array( $this, 'mute_shop_email' ), 20, 2 );
 		}
+		foreach ( array( 'on_hold', 'processing', 'cancelled' ) as $type ) {
+			add_filter( 'woocommerce_email_enabled_customer_' . $type . '_order', array( $this, 'mute_account_email' ), 20, 2 );
+		}
+		foreach ( array( 'on-hold', 'processing', 'cancelled' ) as $status ) {
+			add_action( 'woocommerce_order_status_' . $status, array( $this, 'tell_account' ), 20, 2 );
+		}
 		add_filter( 'woocommerce_email_enabled_cancelled_order', array( $this, 'mute_shop_email' ), 20, 2 ); // We email the team ourselves.
 
 		add_filter( 'woocommerce_email_enabled_new_order', array( $this, 'mute_extra_email' ), 20, 2 );
@@ -388,6 +394,31 @@ class SES_RC_Guest {
 		return self::is_guest_order( $order ) ? false : $enabled;
 	}
 
+	/** A hire booked from an account: same emails as a guest gets, without the card. */
+	private static function is_account_hire( $order ): bool {
+		return $order instanceof WC_Order && $order->get_customer_id() && ! self::is_guest_order( $order ) && SES_RC_Shop::hire_details( $order )['start'];
+	}
+
+	public function mute_account_email( $enabled, $order ) {
+		return self::is_account_hire( $order ) ? false : $enabled;
+	}
+
+	/** Each email goes once, however often staff move the booking back and forth. */
+	public function tell_account( $order_id, $order ): void {
+		$mails = array(
+			'on-hold'    => array( 'received', 'We have your hire request', array( 'Thanks for booking with us. We\'re checking your gear is free on your dates.', 'There\'s nothing to pay right now. We\'ll email you when it\'s confirmed.' ) ),
+			'processing' => array( 'booked', 'Your hire is booked', array( 'Good news, your gear is confirmed for your dates.', 'We\'ll be in touch about pick-up or delivery.' ) ),
+			'cancelled'  => array( 'cancelled', 'Your booking is cancelled', array( 'We\'ve cancelled your booking.', 'Reply to this email if you have a question, or if you\'d like other dates or different gear.' ) ),
+		);
+		$mail  = self::is_account_hire( $order ) ? ( $mails[ $order->get_status() ] ?? null ) : null;
+		if ( ! $mail || $order->get_meta( '_ses_told_' . $mail[0] ) ) {
+			return;
+		}
+		$order->update_meta_data( '_ses_told_' . $mail[0], '1' );
+		$order->save_meta_data();
+		$this->mail_guest( $order, $mail[1], $mail[2], $mail[0] );
+	}
+
 	/* ---------- Life of a booking ---------- */
 
 	public function mute_extra_email( $enabled, $order ) {
@@ -441,7 +472,8 @@ class SES_RC_Guest {
 			'We have your hire request',
 			$held > 0
 				? array( 'Thanks for booking with us. We\'re checking your gear is free on your dates.', sprintf( '%s is held on your card. It has not been charged. We\'ll charge it only when we confirm your booking.', self::money( $held ) ) )
-				: array( 'Thanks for your hire request. We\'re checking your gear is free on your dates and working out the price.', 'Nothing to pay yet. We\'ll email you a link to pay once it\'s confirmed.' )
+				: array( 'Thanks for your hire request. We\'re checking your gear is free on your dates and working out the price.', 'Nothing to pay yet. We\'ll email you a link to pay once it\'s confirmed.' ),
+			'received'
 		);
 	}
 
@@ -464,11 +496,11 @@ class SES_RC_Guest {
 		if ( $main ) {
 			$paid = self::money( $order->get_total() );
 			$main->add_order_note( 'Guest paid the extra ' . $paid . ' (order #' . $order->get_order_number() . ').' );
-			$this->mail_guest( $main, 'Your extra payment is in', array( 'Thanks, we\'ve received ' . $paid . ' and your booking is up to date.' ) );
+			$this->mail_guest( $main, 'Your extra payment is in', array( 'Thanks, we\'ve received ' . $paid . ' and your booking is up to date.' ), 'changed' );
 			$this->mail_team( $main, 'Guest has paid the extra', array( 'Paid: ' . $paid ) );
 			return;
 		}
-		$this->mail_guest( $order, 'Your hire is booked', array( sprintf( 'Your gear is confirmed and we\'ve charged %s to your card.', self::money( $order->get_total() ) ), 'We\'ll be in touch about pick-up or delivery.' ) );
+		$this->mail_guest( $order, 'Your hire is booked', array( sprintf( 'Your gear is confirmed and we\'ve charged %s to your card.', self::money( $order->get_total() ) ), 'We\'ll be in touch about pick-up or delivery.' ), 'booked' );
 		if ( self::pay_ready( $order ) ) {
 			$this->mail_team( $order, 'Guest has paid', array( 'The guest used the payment link. Paid: ' . self::money( $order->get_total() ) ) );
 		}
@@ -484,7 +516,7 @@ class SES_RC_Guest {
 			$lines[] = 'Your card was not charged and the hold has been released. Your bank can take a few days to show this.';
 		}
 		$lines[] = 'Reply to this email if you\'d like other dates or different gear.';
-		$this->mail_guest( $order, 'About your hire request', $lines );
+		$this->mail_guest( $order, 'About your hire request', $lines, 'cancelled' );
 	}
 
 	/** Still waiting for our answer, on the same hold this job was made for. */
@@ -598,6 +630,7 @@ class SES_RC_Guest {
 			$main
 				? array( 'We\'ve updated your booking, and it now costs a bit more.', sprintf( 'Pay the extra %s to keep it locked in.', self::money( $order->get_total() ) ) )
 				: array( 'Good news, your gear is free on your dates.', sprintf( 'Pay %s to lock in your booking.', self::money( $order->get_total() ) ) ),
+			'pay',
 			$order->get_checkout_payment_url()
 		);
 		return '';
@@ -755,7 +788,7 @@ class SES_RC_Guest {
 					return $problem;
 				}
 				$order = wc_get_order( $order->get_id() );
-				$this->mail_guest( $order, 'Your booking changed: refund on its way', array( 'We\'ve updated your booking, and it now costs less.', sprintf( 'We\'ve refunded %s to your card. Your bank can take a few days to show it.', self::money( $sum ) ) ) );
+				$this->mail_guest( $order, 'Your booking changed: refund on its way', array( 'We\'ve updated your booking, and it now costs less.', sprintf( 'We\'ve refunded %s to your card. Your bank can take a few days to show it.', self::money( $sum ) ) ), 'changed' );
 				$this->mail_team( $order, 'Refund sent', array( self::money( $sum ) . ' refunded to the guest\'s card.' ) );
 				return '';
 			}
@@ -849,7 +882,8 @@ class SES_RC_Guest {
 						$sum > 0
 							? sprintf( 'We\'ve refunded %s to your card. Your bank can take a few days to show it.', self::money( $sum ) )
 							: 'No refund has been made. Reply to this email if you have a question about that.',
-					)
+					),
+					'cancelled'
 				);
 				$this->mail_team( $order, $sum > 0 ? 'Cancelled booking refunded' : 'Cancelled booking closed, no refund', array( self::money( $sum ) . ' refunded to the guest\'s card.' ) );
 				return '';
@@ -1028,33 +1062,46 @@ class SES_RC_Guest {
 		return $line . ( $end ? ' Card held until ' . self::when( $end ) . ', not charged yet.' : ' No card held.' );
 	}
 
-	private function mail_guest( WC_Order $order, string $subject, array $lines, string $pay_url = '' ): void {
-		$hire = SES_RC_Shop::hire_details( $order );
-		$html = '<p>Hi ' . esc_html( $order->get_billing_first_name() ) . ',</p>';
-		foreach ( $lines as $line ) {
-			$html .= '<p>' . esc_html( $line ) . '</p>';
+	/**
+	 * @param string $stage Where the booking is up to: received, pay, booked, changed or cancelled.
+	 */
+	private function mail_guest( WC_Order $order, string $subject, array $lines, string $stage, string $pay_url = '' ): void {
+		$badges = array( 'received' => 'Checking your gear', 'pay' => 'Payment needed', 'booked' => 'Confirmed', 'changed' => 'Updated', 'cancelled' => 'Cancelled' );
+		$steps  = array( 'received' => 1, 'pay' => 1, 'booked' => 2, 'changed' => 2 );
+		$total  = (float) $order->get_total();
+		$priced = $total > 0 && ( '' !== $pay_url || $order->is_paid() || ! self::has_request_item( $order ) );
+		$sums   = array();
+		if ( $priced && 'cancelled' !== $stage ) {
+			$gst = SES_RC_Shop::gst( $total );
+			if ( $gst > 0 ) {
+				$sums['GST (10%), included in the total'] = $gst;
+			}
+			$held = 'received' === $stage && (float) $order->get_meta( self::META_HOLD_SUM ) > 0;
+			$guest = self::is_guest_order( $order ); // Only guests pay here; account customers pay later.
+			$sums[ $guest && 'booked' === $stage ? 'Total paid' : ( $held ? 'Total, held on your card' : ( $guest && ( 'changed' === $stage || $order->is_paid() ) ? 'New total for the booking' : 'Total' ) ) ] = $total;
+		} elseif ( null !== self::cancel_refund( $order ) ) {
+			$sums = array( 'Refunded' => self::cancel_refund( $order ) );
 		}
+
+		$html = SES_RC_Email::text( $order->get_billing_first_name(), $lines );
 		if ( '' !== $pay_url ) {
-			$html .= '<p><a href="' . esc_url( $pay_url ) . '" style="display:inline-block;background:#0BA14B;color:#ffffff;padding:12px 24px;border-radius:4px;text-decoration:none;font-weight:bold">Pay now</a></p>';
+			$html .= SES_RC_Email::button( $pay_url, 'Pay now' );
 		}
-		$html .= '<h2>Booking #' . esc_html( $order->get_order_number() ) . '</h2><ul>';
-		foreach ( $order->get_items() as $item ) {
-			$html .= '<li>' . esc_html( $item->get_quantity() . ' x ' . $item->get_name() ) . '</li>';
+		if ( isset( $steps[ $stage ] ) ) {
+			$html .= SES_RC_Email::steps( 'pay' === $stage && $order->is_paid() ? 2 : $steps[ $stage ] ); // Paying an extra on a booking that is already confirmed.
 		}
-		$html .= '</ul>';
-		if ( (float) $order->get_total() > 0 && ( '' !== $pay_url || ! self::has_request_item( $order ) ) ) {
-			$gst   = SES_RC_Shop::gst( $order->get_total() );
-			$html .= '<p>Total: <strong>' . esc_html( self::money( $order->get_total() ) ) . '</strong>' . ( $gst > 0 ? '<br>GST (10%), included in total: ' . esc_html( self::money( $gst ) ) : '' ) . '</p>';
-		}
-		if ( $hire['start'] && $hire['end'] ) {
-			$html .= '<p>' . esc_html( $hire['start']->format( 'D j M Y' ) . ' to ' . $hire['end']->format( 'D j M Y' ) . ', ' . $hire['venue'] ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' (<a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '">your map pin</a>)' : '' ) . '</p>';
+		$html .= SES_RC_Email::booking( $order, $sums, $priced && 'cancelled' !== $stage );
+		$mail  = SES_RC_Settings::notify_email();
+		if ( $sums ) {
+			$html .= SES_RC_Email::small( 'This is a booking summary, not a tax invoice.' );
 		}
 		if ( '' !== SES_RC_Terms::agreed( $order ) && SES_RC_Terms::page() ) {
-			$html .= '<p><a href="' . esc_url( get_permalink( SES_RC_Terms::page() ) ) . '">The hire terms you agreed to</a></p>';
+			$html .= SES_RC_Email::small( '<a href="' . esc_url( get_permalink( SES_RC_Terms::page() ) ) . '" style="color:' . SES_RC_Email::PINK . '">Read the hire terms you agreed to</a>' );
 		}
-		$html  .= '<p style="font-size:13px;color:#5f595d">Want your details deleted after your hire? Email <a href="' . esc_url( 'mailto:' . SES_RC_Settings::notify_email() ) . '">' . esc_html( SES_RC_Settings::notify_email() ) . '</a>.</p>';
-		$mailer = WC()->mailer();
-		$mailer->send( $order->get_billing_email(), $subject . ' (#' . $order->get_order_number() . ')', $mailer->wrap_message( $subject, $html ), "Content-Type: text/html\r\nReply-To: " . SES_RC_Settings::notify_email() . "\r\n" );
+		if ( self::is_guest_order( $order ) ) {
+			$html .= SES_RC_Email::small( 'Want your details deleted after your hire? Email <a href="' . esc_url( 'mailto:' . $mail ) . '" style="color:#6b6468">' . esc_html( $mail ) . '</a>.' );
+		}
+		SES_RC_Email::send( $order->get_billing_email(), $subject . ' (#' . $order->get_order_number() . ')', $subject, $html, $badges[ $stage ] ?? '', (string) $order->get_order_number() );
 	}
 
 	private function mail_team( WC_Order $order, string $subject, array $lines ): void {

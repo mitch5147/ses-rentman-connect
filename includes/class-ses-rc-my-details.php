@@ -180,12 +180,12 @@ class SES_RC_My_Details {
 	}
 
 	private static function tell_customer( string $first_name, string $email ): void {
-		$subject = 'Your details have been deleted';
-		$html    = '<p>Hi ' . esc_html( $first_name ?: 'there' ) . ',</p><p>We\'ve deleted your contact details from our website. If you had an account, it\'s closed.</p>'
-			. '<p>We keep your name, what you hired and your payments for 7 years, because companies have to.</p>'
-			. '<p>Our team will also clear your details from our booking system, and email you when that\'s done.</p>';
-		$mailer  = WC()->mailer();
-		$mailer->send( $email, $subject, $mailer->wrap_message( $subject, $html ), "Content-Type: text/html\r\nReply-To: " . SES_RC_Settings::notify_email() . "\r\n" );
+		$lines = array(
+			'We\'ve deleted your contact details from our website. If you had an account, it\'s closed.',
+			'We keep your name, what you hired and your payments for 7 years, because companies have to.',
+			'Our team will also clear your details from our booking system, and email you when that\'s done.',
+		);
+		SES_RC_Email::send( $email, 'Your details have been deleted', 'Your details have been deleted', SES_RC_Email::text( $first_name, $lines ) );
 	}
 
 	/** @return string What went wrong, or ''. */

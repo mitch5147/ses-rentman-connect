@@ -58,3 +58,5 @@ My account > My details lets customers see, change, remove, keep or delete what 
 - When a booking is cancelled in Rentman after the guest paid, staff type how much goes back. It starts at everything paid, and 0 closes the booking with no refund.
 
 Address suggestions and the map pin at checkout come from Geoapify (`assets/places.js`, key in WooCommerce > Rentman Connect; without a key they are off). The pin goes to Rentman as a Google Maps link in the request's remark. The map is Leaflet 1.9.4, in `assets/leaflet`. GST is a display line only (total / 11): prices already include it and WooCommerce tax stays off.
+
+Customer emails (`includes/class-ses-rc-email.php`) have our logo, colours and company footer, and replace WooCommerce's own email header and footer. Booking emails show a booking summary. Account customers get the same booking emails as guests, without the card wording.
