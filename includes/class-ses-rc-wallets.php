@@ -22,6 +22,8 @@ class SES_RC_Wallets {
 		add_filter( 'render_block_woocommerce/checkout', array( $this, 'payment_last' ) );
 		add_filter( 'pre_option_woocommerce_enable_guest_checkout', array( $this, 'no_login_popup' ) );
 		add_action( 'wp_enqueue_scripts', array( $this, 'script' ), 20 );
+		add_filter( 'wc_stripe_params', array( $this, 'no_link' ) );
+		add_filter( 'wc_stripe_upe_params', array( $this, 'no_link' ) );
 		add_filter( 'rest_pre_dispatch', array( $this, 'use_typed_details' ), 5, 3 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'check_total' ), 4 );
 	}
@@ -33,6 +35,14 @@ class SES_RC_Wallets {
 		$settings['link_button_locations']             = array();
 		$settings['amazon_pay_button_locations']       = array();
 		return $settings;
+	}
+
+	/** Stripe Link ("Save my information") asks guests for their details a second time, so it's left out of the card form. */
+	public function no_link( $params ) {
+		if ( is_array( $params ) && isset( $params['paymentMethodsConfig']['link'] ) ) {
+			unset( $params['paymentMethodsConfig']['link'] );
+		}
+		return $params;
 	}
 
 	/** With accounts required, the Stripe plugin answers a wallet button with "you must log in". Not for guests and pay links. */
@@ -110,6 +120,10 @@ class SES_RC_Wallets {
 		foreach ( array( SES_RC_Shop::FIELD_START, SES_RC_Shop::FIELD_END, SES_RC_Shop::FIELD_VENUE, SES_RC_Guest::FIELD_ABN ) as $field ) {
 			$fields[ $field ] = (string) $source->get_meta( '_wc_other/' . $field );
 		}
+		$hire = SES_RC_Shop::hire_details( $source ); // Bookings from before the calendar have DD/MM/YYYY and no address.
+		$fields[ SES_RC_Shop::FIELD_START ]   = $hire['start'] ? $hire['start']->format( 'Y-m-d' ) : '';
+		$fields[ SES_RC_Shop::FIELD_END ]     = $hire['end'] ? $hire['end']->format( 'Y-m-d' ) : '';
+		$fields[ SES_RC_Shop::FIELD_ADDRESS ] = '' !== $hire['address'] ? $hire['address'] : $hire['name'];
 		$request->set_param( 'billing_address', $order->get_address( 'billing' ) );
 		$request->set_param( 'additional_fields', $fields );
 	}

@@ -15,7 +15,8 @@ class SES_RC_Shop {
 
 	const FIELD_START = 'ses/hire-start';
 	const FIELD_END   = 'ses/hire-end';
-	const FIELD_VENUE = 'ses/venue';
+	const FIELD_VENUE = 'ses/venue';         // Venue name, optional.
+	const FIELD_ADDRESS = 'ses/venue-address';
 
 	public function register(): void {
 		// Prices and buttons.
@@ -29,6 +30,8 @@ class SES_RC_Shop {
 		add_action( 'wp_enqueue_scripts', array( $this, 'cart_script' ), 20 );
 		add_filter( 'woocommerce_order_formatted_line_subtotal', array( $this, 'order_line_price' ), 20, 2 );
 		add_filter( 'woocommerce_get_formatted_order_total', array( $this, 'order_total' ), 20, 2 );
+		add_filter( 'woocommerce_get_order_item_totals', array( $this, 'order_gst' ), 20, 2 );
+		add_filter( 'render_block_data', array( $this, 'hire_heading' ) );
 
 		// Request wording.
 		// Whether a card is needed (guests only) is decided in class-ses-rc-guest.php.
@@ -116,16 +119,44 @@ class SES_RC_Shop {
 		if ( ! is_cart() && ( ! is_checkout() || is_wc_endpoint_url() ) ) {
 			return;
 		}
-		wp_enqueue_script( 'ses-rc-cart', plugins_url( 'assets/cart.js', SES_RC_DIR . 'ses-rentman-connect.php' ), array( 'wp-data', 'wc-blocks-checkout', 'wc-blocks-data-store' ), SES_RC_VERSION, true );
+		wp_enqueue_script( 'ses-rc-cart', plugins_url( 'assets/cart.js', SES_RC_DIR . 'ses-rentman-connect.php' ), array( 'wp-data', 'wp-element', 'wp-plugins', 'wc-blocks-checkout', 'wc-blocks-data-store' ), SES_RC_VERSION, true );
+		wp_add_inline_script( 'ses-rc-cart', 'window.sesRcCart=' . wp_json_encode( array( 'gst' => SES_RC_Settings::add_gst() ) ) . ';', 'before' );
 		wp_register_style( 'ses-rc-cart', false, array(), SES_RC_VERSION );
 		wp_enqueue_style( 'ses-rc-cart' );
 		wp_add_inline_style(
 			'ses-rc-cart',
-			'.ses-on-request .wc-block-components-product-price,.ses-on-request .wc-block-cart-item__total,.ses-on-request .wc-block-components-order-summary-item__total-price,'
+			'.ses-gst{display:flex;justify-content:space-between;gap:12px;box-sizing:border-box;width:100%;padding:0 16px!important}.wc-block-cart .ses-gst{padding:0!important}'
+			. 'input[type=date]{cursor:pointer}'
+			. '.ses-on-request .wc-block-components-product-price,.ses-on-request .wc-block-cart-item__total,.ses-on-request .wc-block-components-order-summary-item__total-price,'
 			. '.wc-block-components-order-summary-item.ses-on-request>.screen-reader-text,'
 			. '.ses-all-on-request .wc-block-components-totals-item__value,'
 			. '.ses-all-on-request .wc-block-components-totals-wrapper:has(>.wc-block-components-totals-item:not(.wc-block-components-totals-footer-item)){display:none!important}'
 		);
+	}
+
+	/** Prices on the website include GST, so this only says how much of an amount is GST. Nothing is added. */
+	public static function gst( $amount ): float {
+		return SES_RC_Settings::add_gst() ? round( (float) $amount / 11, 2 ) : 0.0;
+	}
+
+	/** GST on its own line in emails, order pages and the "order received" page. */
+	public function order_gst( $rows, $order ) {
+		$gst = self::gst( (float) $order->get_total() - (float) $order->get_total_refunded() );
+		if ( $gst > 0 ) {
+			$rows['ses_gst'] = array(
+				'type'  => 'ses_gst',
+				'label' => 'GST (10%), included in total:',
+				'value' => wc_price( $gst, array( 'currency' => $order->get_currency() ) ),
+			);
+		}
+		return $rows;
+	}
+
+	public function hire_heading( $block ) {
+		if ( 'woocommerce/checkout-additional-information-block' === ( $block['blockName'] ?? '' ) ) {
+			$block['attrs']['title'] = 'Your event';
+		}
+		return $block;
 	}
 
 	/** Emails and order pages: no $0.00 for gear we haven't priced yet. */
@@ -155,27 +186,34 @@ class SES_RC_Shop {
 		if ( ! function_exists( 'woocommerce_register_additional_checkout_field' ) ) {
 			return;
 		}
+		// 'date' gives the browser's own calendar and saves YYYY-MM-DD. Old bookings have DD/MM/YYYY; parse_date() reads both.
 		$fields = array(
-			self::FIELD_START => 'Hire start date (DD/MM/YYYY)',
-			self::FIELD_END   => 'Hire end date (DD/MM/YYYY)',
-			self::FIELD_VENUE => 'Event venue or suburb',
+			self::FIELD_START   => array( 'Hire start date', 'date', true ),
+			self::FIELD_END     => array( 'Hire end date', 'date', true ),
+			self::FIELD_ADDRESS => array( 'Event address (street and suburb)', 'text', true ),
+			self::FIELD_VENUE   => array( 'Venue name', 'text', false ),
 		);
-		foreach ( $fields as $id => $label ) {
-			woocommerce_register_additional_checkout_field(
-				array(
-					'id'       => $id,
-					'label'    => $label,
-					'location' => 'order',
-					'type'     => 'text',
-					'required' => true,
-				)
+		foreach ( $fields as $id => list( $label, $type, $required ) ) {
+			$field = array(
+				'id'       => $id,
+				'label'    => $label,
+				'location' => 'order',
+				'type'     => $type,
+				'required' => $required,
 			);
+			if ( 'date' === $type && ! is_admin() && ! SES_RC_Guest::is_pay_page() ) {
+				$field['min'] = 'P0D'; // Today.
+			}
+			woocommerce_register_additional_checkout_field( $field );
 		}
 	}
 
 	public function validate_block_field( WP_Error $errors, $key, $value ): void {
 		if ( in_array( $key, array( self::FIELD_START, self::FIELD_END ), true ) && null === self::parse_date( (string) $value ) ) {
-			$errors->add( 'ses_bad_date', 'Please enter hire dates as DD/MM/YYYY.' );
+			$errors->add( 'ses_bad_date', 'Please pick your hire dates.' );
+		}
+		if ( self::FIELD_ADDRESS === $key && '' !== trim( (string) $value ) && strlen( trim( (string) $value ) ) < 5 ) {
+			$errors->add( 'ses_bad_address', 'Please enter the street and suburb of your event.' );
 		}
 	}
 
@@ -251,7 +289,7 @@ class SES_RC_Shop {
 	/**
 	 * Hire details from an order, whichever checkout collected them.
 	 *
-	 * @return array{start:?DateTimeImmutable,end:?DateTimeImmutable,venue:string}
+	 * @return array{start:?DateTimeImmutable,end:?DateTimeImmutable,venue:string,name:string,address:string} venue is name and address in one line.
 	 */
 	public static function hire_details( WC_Order $order ): array {
 		$get = static function ( string $classic, string $block ) use ( $order ): string {
@@ -261,10 +299,14 @@ class SES_RC_Shop {
 			}
 			return trim( $value );
 		};
+		$name    = $get( 'ses_venue', self::FIELD_VENUE );
+		$address = $get( 'ses_venue_address', self::FIELD_ADDRESS );
 		return array(
-			'start' => self::parse_date( $get( 'ses_hire_start', self::FIELD_START ) ),
-			'end'   => self::parse_date( $get( 'ses_hire_end', self::FIELD_END ) ),
-			'venue' => $get( 'ses_venue', self::FIELD_VENUE ),
+			'start'   => self::parse_date( $get( 'ses_hire_start', self::FIELD_START ) ),
+			'end'     => self::parse_date( $get( 'ses_hire_end', self::FIELD_END ) ),
+			'venue'   => implode( ', ', array_filter( array( $name, $address ) ) ),
+			'name'    => $name,
+			'address' => $address,
 		);
 	}
 

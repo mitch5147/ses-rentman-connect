@@ -354,6 +354,7 @@ class SES_RC_Admin {
 				</table>
 				<?php submit_button( 'Save settings' ); ?>
 			</form>
+			<?php SES_RC_Places::settings_box(); ?>
 		</div>
 		<?php
 	}

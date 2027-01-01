@@ -959,6 +959,10 @@ class SES_RC_Guest {
 			$html .= '<li>' . esc_html( $item->get_quantity() . ' x ' . $item->get_name() ) . '</li>';
 		}
 		$html .= '</ul>';
+		if ( (float) $order->get_total() > 0 && ( '' !== $pay_url || ! self::has_request_item( $order ) ) ) {
+			$gst   = SES_RC_Shop::gst( $order->get_total() );
+			$html .= '<p>Total: <strong>' . esc_html( self::money( $order->get_total() ) ) . '</strong>' . ( $gst > 0 ? '<br>GST (10%), included in total: ' . esc_html( self::money( $gst ) ) : '' ) . '</p>';
+		}
 		if ( $hire['start'] && $hire['end'] ) {
 			$html .= '<p>' . esc_html( $hire['start']->format( 'D j M Y' ) . ' to ' . $hire['end']->format( 'D j M Y' ) . ', ' . $hire['venue'] ) . '</p>';
 		}
