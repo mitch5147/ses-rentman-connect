@@ -20,6 +20,8 @@ class SES_RC_Settings {
 		'notify_email'  => '',
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
 		'add_gst'       => 1,
+		// Rentman folders whose items are left off the website (comma separated names, any level), e.g. goods for sale.
+		'skip_folders'  => 'Shop',
 	);
 
 	public static function all(): array {
@@ -38,6 +40,7 @@ class SES_RC_Settings {
 			'live_requests' => empty( $input['live_requests'] ) ? 0 : 1,
 			'notify_email'  => sanitize_email( (string) ( $input['notify_email'] ?? '' ) ),
 			'add_gst'       => empty( $input['add_gst'] ) ? 0 : 1,
+			'skip_folders'  => implode( ', ', array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input['skip_folders'] ?? '' ) ) ) ) ) ),
 		);
 		update_option( self::OPTION, $clean, false );
 	}
@@ -45,6 +48,11 @@ class SES_RC_Settings {
 	public static function notify_email(): string {
 		$email = (string) self::get( 'notify_email' );
 		return '' !== $email ? $email : (string) get_option( 'admin_email' );
+	}
+
+	/** Lower-case folder names to leave off the website. */
+	public static function skip_folders(): array {
+		return array_values( array_filter( array_map( static fn( $n ) => strtolower( trim( $n ) ), explode( ',', (string) self::get( 'skip_folders' ) ) ) ) );
 	}
 
 	public static function add_gst(): bool {

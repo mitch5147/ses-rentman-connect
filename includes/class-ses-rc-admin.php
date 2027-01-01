@@ -110,7 +110,7 @@ class SES_RC_Admin {
 			?>
 
 			<h2>3. Product sync</h2>
-			<p>Copies every Rentman item with &ldquo;In webshop&rdquo; = Yes into WooCommerce: name, day rate, descriptions, category (Rentman folder), featured flag, SEO fields and photo. The first sync only runs when you click Sync now; after that it runs every 6 hours. Products with &ldquo;Keep website content&rdquo; ticked keep their name, category, text and photo and only get the price. Items switched off in Rentman are set to Draft, never deleted. Nothing is written to Rentman.</p>
+			<p>Copies every Rentman item with &ldquo;In webshop&rdquo; = Yes into WooCommerce: name, day rate, descriptions, category (the Rentman folder, nested like in Rentman), featured flag, SEO fields and photo. The first sync only runs when you click Sync now; after that it runs every 6 hours. Products with &ldquo;Keep website content&rdquo; ticked keep their name, category, text and photo and only get the price. Items switched off in Rentman are set to Draft, never deleted. Nothing is written to Rentman.</p>
 			<?php if ( $status ) : ?>
 				<p>
 					<strong>Last sync:</strong>
@@ -138,7 +138,7 @@ class SES_RC_Admin {
 			if ( is_array( $preview ) && ! empty( $preview['rows'] ) ) {
 				$counts = array_count_values( array_column( $preview['rows'], 'match' ) );
 				echo '<p><strong>Preview ' . esc_html( wp_date( 'j M Y g:i a', (int) $preview['time'] ) ) . ':</strong> ';
-				echo (int) ( $counts['id'] ?? 0 ) . ' linked, ' . (int) ( $counts['sku'] ?? 0 ) . ' matched by SKU, ' . (int) ( $counts['name'] ?? 0 ) . ' matched by name, ' . (int) ( $counts['new'] ?? 0 ) . ' new.</p>';
+				echo (int) ( $counts['id'] ?? 0 ) . ' linked, ' . (int) ( $counts['sku'] ?? 0 ) . ' matched by SKU, ' . (int) ( $counts['name'] ?? 0 ) . ' matched by name, ' . (int) ( $counts['new'] ?? 0 ) . ' new, ' . (int) ( $counts['skip'] ?? 0 ) . ' left off (in a &ldquo;Leave off&rdquo; folder).</p>';
 				$changed = 0;
 				foreach ( $preview['rows'] as $row ) {
 					if ( ! empty( $row['product_id'] ) && '' !== (string) ( $row['web_price'] ?? '' ) && '' !== (string) ( $row['new_price'] ?? '' ) && abs( (float) $row['web_price'] - (float) $row['new_price'] ) > 0.009 ) {
@@ -148,9 +148,9 @@ class SES_RC_Admin {
 				if ( $changed ) {
 					echo '<p style="color:#b32d2e;"><strong>' . (int) $changed . ' existing website price(s) would change</strong> (shown in red in the list). Check them before Sync now.</p>';
 				}
-				echo '<details><summary>Show list</summary><table class="widefat striped" style="max-width:1200px;"><thead><tr><th>Rentman item</th><th>Code</th><th>Match</th><th>Website product</th><th>Rentman price (ex GST)</th><th>Website price now</th><th>Website price after sync</th></tr></thead><tbody>';
+				echo '<details><summary>Show list</summary><table class="widefat striped" style="max-width:1200px;"><thead><tr><th>Rentman item</th><th>Code</th><th>Category</th><th>Match</th><th>Website product</th><th>Rentman price (ex GST)</th><th>Website price now</th><th>Website price after sync</th></tr></thead><tbody>';
 				foreach ( $preview['rows'] as $row ) {
-					echo '<tr><td>' . esc_html( $row['name'] ) . ' (#' . (int) $row['rentman_id'] . ')</td><td>' . esc_html( $row['code'] ) . '</td><td>' . esc_html( 'new' === $row['match'] ? 'New product' : 'By ' . $row['match'] ) . '</td><td>';
+					echo '<tr><td>' . esc_html( $row['name'] ) . ' (#' . (int) $row['rentman_id'] . ')</td><td>' . esc_html( $row['code'] ) . '</td><td>' . esc_html( (string) ( $row['category'] ?? '' ) ) . '</td><td>' . esc_html( 'new' === $row['match'] ? 'New product' : ( 'skip' === $row['match'] ? 'Left off' : 'By ' . $row['match'] ) ) . '</td><td>';
 					echo $row['product_id'] ? '<a href="' . esc_url( get_edit_post_link( (int) $row['product_id'] ) ) . '">' . esc_html( $row['product_name'] ) . '</a>' : '&ndash;';
 					$now   = (string) ( $row['web_price'] ?? '' );
 					$after = (string) ( $row['new_price'] ?? '' );
@@ -174,6 +174,13 @@ class SES_RC_Admin {
 						<td>
 							<input name="pricing_field" id="ses_pricing_field" type="text" class="regular-text" value="<?php echo esc_attr( $settings['pricing_field'] ); ?>" placeholder="e.g. custom_3">
 							<p class="description">The key of the Rentman custom field that says &ldquo;Show price&rdquo; or &ldquo;Price on request&rdquo;. Use Test connection to see the keys. Leave blank to show all prices, and set items one by one on the product screen.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_skip_folders">Leave off folders</label></th>
+						<td>
+							<input name="skip_folders" id="ses_skip_folders" type="text" class="regular-text" value="<?php echo esc_attr( $settings['skip_folders'] ); ?>" placeholder="Shop">
+							<p class="description">Rentman folders whose items never go on the website, even with &ldquo;In webshop&rdquo; = Yes (and every folder inside them). Comma separated. &ldquo;Shop&rdquo; holds goods for sale, which stay off until selling is set up. Run Preview sync again after changing this.</p>
 						</td>
 					</tr>
 					<tr>

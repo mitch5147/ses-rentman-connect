@@ -62,6 +62,7 @@ class SES_RC_Requests {
 		$hire  = SES_RC_Shop::hire_details( $order );
 		$start = $hire['start'] ?? new DateTimeImmutable( 'today', wp_timezone() );
 		$end   = $hire['end'] ?? $start;
+		$start = $start->setTime( 0, 0, 0 );   // Whole days, like the old AppSys export: 12:00am to 11:59:59pm.
 		$end   = $end->setTime( 23, 59, 59 );
 
 		$first   = $order->get_billing_first_name();
@@ -106,7 +107,7 @@ class SES_RC_Requests {
 		$remark[] = 'WooCommerce order: ' . $order->get_edit_order_url();
 
 		$request = array(
-			'name'                      => sprintf( 'Web request #%s - %s', $order->get_order_number(), $who ),
+			'name'                      => sprintf( '%s Webshop Project (web #%s)', $who, $order->get_order_number() ),
 			'contact_name'              => $who,
 			'contact_person_first_name' => $first,
 			'contact_person_lastname'   => $last,

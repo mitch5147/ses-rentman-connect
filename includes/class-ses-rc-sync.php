@@ -25,7 +25,8 @@ class SES_RC_Sync {
 	const INTERVAL       = 6 * HOUR_IN_SECONDS;
 	const QUEUE_OPTION   = 'ses_rc_sync_queue';
 	const STATUS_OPTION  = 'ses_rc_sync_status';
-	const FOLDERS_OPTION = 'ses_rc_sync_folders';
+	const FOLDERS_OPTION = 'ses_rc_sync_folders';         // Rentman folder id => array( name, parent id ).
+	const TERM_FOLDER    = '_ses_rentman_folder';         // product_cat term meta: the Rentman folder id it came from.
 
 	// Product meta keys (shared with the hand-loaded products).
 	const META_ID            = '_ses_rentman_id';
@@ -168,7 +169,9 @@ class SES_RC_Sync {
 			return;
 		}
 
-		$in_shop = array_values( array_filter( $records, array( __CLASS__, 'is_shop_item' ) ) );
+		$folders = $this->load_folders();
+		update_option( self::FOLDERS_OPTION, $folders, false );
+		$in_shop = array_values( array_filter( $records, fn( $r ) => self::is_shop_item( $r ) && ! $this->in_skipped_folder( $r, $folders ) ) );
 
 		if ( $in_shop && ! array_key_exists( 'price', $in_shop[0] ) ) {
 			$this->set_status( array( 'errors' => array( 'Rentman did not send prices: the API token needs the "v1fields:financial_prices" scope. Prices on the website were left unchanged.' ) ) );
@@ -185,15 +188,6 @@ class SES_RC_Sync {
 			return;
 		}
 
-		// Folder names become product categories.
-		$folders = $this->api->get_all( 'folders', array( 'id', 'name' ) );
-		$names   = array();
-		if ( ! is_wp_error( $folders ) ) {
-			foreach ( $folders as $folder ) {
-				$names[ (int) $folder['id'] ] = (string) ( $folder['name'] ?? '' );
-			}
-		}
-		update_option( self::FOLDERS_OPTION, $names, false );
 		update_option( self::QUEUE_OPTION, $in_shop, false );
 
 		$this->set_status( array( 'total' => count( $in_shop ) ) );
@@ -325,13 +319,26 @@ class SES_RC_Sync {
 	 * @return array|WP_Error Rows: rentman_id, name, code, match (id|sku|name|new), product_id, product_name.
 	 */
 	public function preview() {
-		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop', 'in_archive', 'price' ) );
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop', 'in_archive', 'price', 'folder' ) );
 		if ( is_wp_error( $records ) ) {
 			return $records;
 		}
-		$rows = array();
+		$folders = $this->load_folders();
+		$rows    = array();
 		foreach ( $records as $record ) {
 			if ( ! self::is_shop_item( $record ) ) {
+				continue;
+			}
+			if ( $this->in_skipped_folder( $record, $folders ) ) {
+				$rows[] = array(
+					'rentman_id'   => (int) $record['id'],
+					'name'         => trim( (string) ( $record['name'] ?? '' ) ),
+					'code'         => trim( (string) ( $record['code'] ?? '' ) ),
+					'match'        => 'skip',
+					'product_id'   => 0,
+					'product_name' => '',
+					'category'     => $this->folder_path( SES_RC_API::ref_id( $record['folder'] ?? null ), $folders ),
+				);
 				continue;
 			}
 			$name       = trim( (string) ( $record['name'] ?? '' ) );
@@ -347,6 +354,7 @@ class SES_RC_Sync {
 				'rentman_price' => array_key_exists( 'price', $record ) && null !== $record['price'] ? (float) $record['price'] : null,
 				'new_price'    => array_key_exists( 'price', $record ) && null !== $record['price'] ? SES_RC_Settings::web_price( $record['price'] ) : '',
 				'web_price'    => $product_id ? (string) get_post_meta( $product_id, '_regular_price', true ) : '',
+				'category'     => $this->folder_path( SES_RC_API::ref_id( $record['folder'] ?? null ), $folders ),
 			);
 		}
 		update_option(
@@ -438,21 +446,95 @@ class SES_RC_Sync {
 		return 'show';
 	}
 
+	/**
+	 * Rentman folder tree: id => array( 'name' => ..., 'parent' => id|0 ).
+	 */
+	private function load_folders(): array {
+		$list = $this->api->get_all( 'folders', array( 'id', 'name', 'parent' ) );
+		$tree = array();
+		if ( ! is_wp_error( $list ) ) {
+			foreach ( $list as $folder ) {
+				$tree[ (int) $folder['id'] ] = array(
+					'name'   => trim( (string) ( $folder['name'] ?? '' ) ),
+					'parent' => (int) SES_RC_API::ref_id( $folder['parent'] ?? null ),
+				);
+			}
+		}
+		return $tree;
+	}
+
+	/** Folder ids from the top level down to $folder_id. */
+	private function folder_chain( int $folder_id, array $tree ): array {
+		$chain = array();
+		$seen  = array();
+		while ( $folder_id && isset( $tree[ $folder_id ] ) && ! isset( $seen[ $folder_id ] ) ) {
+			$seen[ $folder_id ] = true;
+			array_unshift( $chain, $folder_id );
+			$folder_id = (int) $tree[ $folder_id ]['parent'];
+		}
+		return $chain;
+	}
+
+	private function folder_path( int $folder_id, array $tree ): string {
+		return implode( ' > ', array_map( static fn( $id ) => $tree[ $id ]['name'], $this->folder_chain( $folder_id, $tree ) ) );
+	}
+
+	/** True when the item sits in (or under) a folder listed in the "Leave off" setting. */
+	private function in_skipped_folder( array $record, array $tree ): bool {
+		$skip = SES_RC_Settings::skip_folders();
+		if ( ! $skip ) {
+			return false;
+		}
+		foreach ( $this->folder_chain( (int) SES_RC_API::ref_id( $record['folder'] ?? null ), $tree ) as $id ) {
+			if ( in_array( strtolower( $tree[ $id ]['name'] ), $skip, true ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Product category for a Rentman folder, nested like the Rentman folder tree.
+	 * Terms remember their Rentman folder id, so renaming a folder in Rentman renames nothing twice.
+	 */
 	private function category_id( $folder_ref ): int {
-		$folder_id = SES_RC_API::ref_id( $folder_ref );
-		$names     = get_option( self::FOLDERS_OPTION, array() );
-		$name      = is_array( $names ) ? trim( (string) ( $names[ $folder_id ] ?? '' ) ) : '';
-		if ( '' === $name ) {
-			return 0;
+		$tree  = get_option( self::FOLDERS_OPTION, array() );
+		$tree  = is_array( $tree ) ? $tree : array();
+		$chain = $this->folder_chain( (int) SES_RC_API::ref_id( $folder_ref ), $tree );
+		$term_id = 0;
+		foreach ( $chain as $folder_id ) {
+			$name = $tree[ $folder_id ]['name'] ?? '';
+			if ( '' === $name ) {
+				return 0;
+			}
+			$found = get_terms(
+				array(
+					'taxonomy'   => 'product_cat',
+					'hide_empty' => false,
+					'fields'     => 'ids',
+					'number'     => 1,
+					'meta_key'   => self::TERM_FOLDER, // phpcs:ignore WordPress.DB.SlowDBQuery
+					'meta_value' => (string) $folder_id, // phpcs:ignore WordPress.DB.SlowDBQuery
+				)
+			);
+			if ( ! is_wp_error( $found ) && $found ) {
+				$term_id = (int) $found[0];
+				continue;
+			}
+			$existing = term_exists( $name, 'product_cat', $term_id );
+			if ( $existing ) {
+				$new_id = (int) ( is_array( $existing ) ? $existing['term_id'] : $existing );
+			} else {
+				$made = wp_insert_term( $name, 'product_cat', array( 'parent' => $term_id ) );
+				if ( is_wp_error( $made ) ) {
+					return $term_id;
+				}
+				$new_id = (int) $made['term_id'];
+			}
+			update_term_meta( $new_id, self::TERM_FOLDER, (string) $folder_id );
+			$term_id = $new_id;
 		}
-		$term = term_exists( $name, 'product_cat' );
-		if ( ! $term ) {
-			$term = wp_insert_term( $name, 'product_cat' );
-		}
-		if ( is_wp_error( $term ) ) {
-			return 0;
-		}
-		return (int) ( is_array( $term ) ? $term['term_id'] : $term );
+		return $term_id;
 	}
 
 	/**
