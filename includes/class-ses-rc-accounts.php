@@ -170,7 +170,8 @@ class SES_RC_Accounts {
 		$saved['billing_first_name'] = $saved['billing_first_name'] ?: $user->first_name;
 		$saved['billing_last_name']  = $saved['billing_last_name'] ?: $user->last_name;
 
-		echo '<h2>Just a few details</h2><p>' . ( self::is_booking() ? 'We need these before you book. Your hire list is saved.' : 'We need these before your first booking.' ) . '</p>';
+		SES_RC_Account_Home::details_intro( $saved['billing_first_name'], self::is_booking() );
+		echo '<div class="ses-two">';
 		echo '<form method="post" class="woocommerce-form register ses-details">';
 		self::show( array( 'billing_first_name', 'billing_last_name', 'billing_phone' ), $saved );
 		if ( self::is_hidden_email( $user->user_email ) ) {
@@ -191,7 +192,9 @@ class SES_RC_Accounts {
 		echo '<h3>Your address</h3>';
 		self::show( array( 'billing_address_1', 'billing_city', 'billing_state', 'billing_postcode' ), $saved );
 		wp_nonce_field( 'ses_details', 'ses_details_nonce' );
-		echo '<p class="form-row" style="clear:both"><button type="submit" class="woocommerce-button button" name="ses_details" value="1">Save and continue</button></p></form>';
+		echo '<p class="form-row" style="clear:both"><button type="submit" class="woocommerce-button button" name="ses_details" value="1">' . ( self::is_booking() ? 'Save and add my dates' : 'Save and pick my gear' ) . '</button></p></form>';
+		SES_RC_Account_Home::details_aside();
+		echo '</div>';
 	}
 
 	public function handle_details(): void {
@@ -213,7 +216,7 @@ class SES_RC_Accounts {
 		self::fill( $customer );
 		$customer->set_billing_email( '' !== $email ? $email : ( $customer->get_billing_email() ?: $customer->get_email() ) );
 		$customer->save();
-		wp_safe_redirect( self::is_booking() ? wc_get_checkout_url() : wc_get_page_permalink( 'myaccount' ) );
+		wp_safe_redirect( self::is_booking() ? wc_get_checkout_url() : wc_get_page_permalink( 'myaccount' ) ); // The account home points to the gear.
 		exit;
 	}
 

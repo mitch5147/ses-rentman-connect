@@ -22,6 +22,8 @@ Install: download `ses-rentman-connect.zip` from the latest release, then Plugin
 
 Switch these on when setting up a site (WooCommerce > Settings > Accounts & Privacy): account creation on the My account page, and customers choosing their own password. Set the checkout block's Company field to optional, otherwise checkout clears the company name given at sign-up, and its Phone field to required.
 
+The account pages (home, details, bookings) get their look from `assets/account.css`. The photo on them is the media library item named `ses-speed-stage-lights`, and the tiles are the PA kits, Battery lights and Party and stage lights categories; anything missing is left out.
+
 Google and Apple sign-in: paste the keys on WooCommerce > Customer sign-in, which also shows the return address each one needs. A button only appears once its keys are saved. No add-on is needed. Apple needs a paid Apple Developer account, and the sending email domain registered there so mail reaches customers who hide their address.
 
 ## Guest booking with a card hold
