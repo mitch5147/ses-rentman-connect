@@ -33,8 +33,9 @@ class SES_RC_Sync {
 	const META_MODE_RENTMAN  = '_ses_rentman_pricing_mode';  // From Rentman's custom field.
 	const META_IMAGE_REF     = '_ses_rentman_image';
 	const META_SYNCED_AT     = '_ses_rentman_synced_at';
-	const META_KEEP          = '_ses_keep_content';          // "yes" = keep website descriptions, SEO text and photo.
+	const META_KEEP          = '_ses_keep_content';          // "yes" = keep website name, category, descriptions, SEO text and photo.
 	const PREVIEW_OPTION     = 'ses_rc_sync_preview';
+	const FIRST_DONE_OPTION  = 'ses_rc_first_sync_done';     // Set by the first "Sync now". Automatic 6-hourly runs only start after it.
 
 	/** Fields requested for the sync list. */
 	const LIST_FIELDS = array(
@@ -71,6 +72,13 @@ class SES_RC_Sync {
 		if ( ! function_exists( 'as_has_scheduled_action' ) || ! $this->api->has_token() ) {
 			return;
 		}
+		if ( ! get_option( self::FIRST_DONE_OPTION ) ) {
+			// No automatic runs until someone has clicked "Sync now" once.
+			if ( as_has_scheduled_action( self::HOOK_START, array(), self::GROUP ) ) {
+				as_unschedule_all_actions( self::HOOK_START, array(), self::GROUP );
+			}
+			return;
+		}
 		if ( ! as_has_scheduled_action( self::HOOK_START, array(), self::GROUP ) ) {
 			as_schedule_recurring_action( time() + 10 * MINUTE_IN_SECONDS, self::INTERVAL, self::HOOK_START, array(), self::GROUP );
 		}
@@ -88,7 +96,7 @@ class SES_RC_Sync {
 		if ( ! function_exists( 'as_enqueue_async_action' ) ) {
 			return false;
 		}
-		as_enqueue_async_action( self::HOOK_START, array(), self::GROUP );
+		as_enqueue_async_action( self::HOOK_START, array( 'manual' => 1 ), self::GROUP );
 		$this->set_status( array( 'state' => 'queued' ) );
 		return true;
 	}
@@ -105,8 +113,19 @@ class SES_RC_Sync {
 	/**
 	 * Step 1 of a sync: fetch the full list from Rentman, then queue batches.
 	 */
-	public function start(): void {
+	public function start( $manual = 0 ): void {
 		if ( ! class_exists( 'WooCommerce' ) ) {
+			return;
+		}
+
+		// Automatic runs wait until the first sync has been started by hand.
+		if ( ! $manual && ! get_option( self::FIRST_DONE_OPTION ) ) {
+			$this->set_status(
+				array(
+					'state'  => 'waiting',
+					'errors' => array( 'Automatic sync is off until the first "Sync now".' ),
+				)
+			);
 			return;
 		}
 
@@ -119,6 +138,10 @@ class SES_RC_Sync {
 				)
 			);
 			return;
+		}
+
+		if ( $manual && ! get_option( self::FIRST_DONE_OPTION ) ) {
+			update_option( self::FIRST_DONE_OPTION, time(), false );
 		}
 
 		$this->set_status(
@@ -238,19 +261,21 @@ class SES_RC_Sync {
 			$created = true;
 		}
 
-		$product->set_name( '' !== $name ? $name : 'Rentman item ' . $rentman_id );
+		$keep = ! $created && 'yes' === (string) $product->get_meta( self::META_KEEP );
+		if ( ! $keep ) {
+			$product->set_name( '' !== $name ? $name : 'Rentman item ' . $rentman_id );
+		}
 		$product->set_status( 'publish' );
 		$product->set_catalog_visibility( 'visible' );
 		// "price" is only sent when the token has the v1fields:financial_prices scope. Never zero a price because it's missing.
 		if ( array_key_exists( 'price', $record ) && null !== $record['price'] ) {
-			$product->set_regular_price( wc_format_decimal( (string) $record['price'] ) );
+			$product->set_regular_price( SES_RC_Settings::web_price( $record['price'] ) );
 		}
 		$product->set_sale_price( '' );
 		$product->set_featured( ! empty( $record['shop_featured'] ) );
 		$product->set_virtual( true ); // Hire items are not shipped through WooCommerce.
 		$product->set_sold_individually( false );
 
-		$keep  = 'yes' === (string) $product->get_meta( self::META_KEEP );
 		$long  = (string) ( $record['shop_description_long'] ?? '' );
 		$short = (string) ( $record['shop_description_short'] ?? '' );
 		// Empty Rentman text never blanks the website text.
@@ -269,7 +294,7 @@ class SES_RC_Sync {
 		}
 
 		$category = $this->category_id( $record['folder'] ?? null );
-		if ( $category ) {
+		if ( $category && ( ! $keep || ! $product->get_category_ids() ) ) {
 			$product->set_category_ids( array( $category ) );
 		}
 
@@ -300,7 +325,7 @@ class SES_RC_Sync {
 	 * @return array|WP_Error Rows: rentman_id, name, code, match (id|sku|name|new), product_id, product_name.
 	 */
 	public function preview() {
-		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop', 'in_archive' ) );
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop', 'in_archive', 'price' ) );
 		if ( is_wp_error( $records ) ) {
 			return $records;
 		}
@@ -319,6 +344,9 @@ class SES_RC_Sync {
 				'match'        => $product_id ? $how : 'new',
 				'product_id'   => $product_id,
 				'product_name' => $product_id ? get_the_title( $product_id ) : '',
+				'rentman_price' => array_key_exists( 'price', $record ) && null !== $record['price'] ? (float) $record['price'] : null,
+				'new_price'    => array_key_exists( 'price', $record ) && null !== $record['price'] ? SES_RC_Settings::web_price( $record['price'] ) : '',
+				'web_price'    => $product_id ? (string) get_post_meta( $product_id, '_regular_price', true ) : '',
 			);
 		}
 		update_option(

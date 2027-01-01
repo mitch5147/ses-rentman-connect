@@ -249,12 +249,12 @@ class SES_RC_Shop {
 			array(
 				'id'          => SES_RC_Sync::META_KEEP,
 				'value'       => $product_object instanceof WC_Product ? (string) $product_object->get_meta( SES_RC_Sync::META_KEEP ) : '',
-				'label'       => 'Keep website text',
-				'description' => 'Rentman sync leaves this product\'s descriptions, SEO text and photo alone (price, name and category still update).',
+				'label'       => 'Keep website content',
+				'description' => 'Rentman sync leaves this product\'s name, category, descriptions, SEO text and photo alone (only the price updates).',
 			)
 		);
 		if ( '' !== $rentman_id ) {
-			echo '<p class="form-field"><label>Rentman ID</label><span>' . esc_html( $rentman_id ) . ' (synced from Rentman: name, price and category update on each sync; descriptions and photo too unless "Keep website text" is ticked)</span></p>';
+			echo '<p class="form-field"><label>Rentman ID</label><span>' . esc_html( $rentman_id ) . ' (synced from Rentman: price updates on each sync; name, category, descriptions, SEO text and photo too unless "Keep website content" is ticked)</span></p>';
 		}
 		echo '</div>';
 	}

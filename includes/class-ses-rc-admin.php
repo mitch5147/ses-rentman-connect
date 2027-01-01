@@ -110,7 +110,7 @@ class SES_RC_Admin {
 			?>
 
 			<h2>3. Product sync</h2>
-			<p>Copies every Rentman item with &ldquo;In webshop&rdquo; = Yes into WooCommerce: name, day rate, descriptions, category (Rentman folder), featured flag, SEO fields and photo. Runs every 6 hours. Items switched off in Rentman are set to Draft, never deleted. Nothing is written to Rentman.</p>
+			<p>Copies every Rentman item with &ldquo;In webshop&rdquo; = Yes into WooCommerce: name, day rate, descriptions, category (Rentman folder), featured flag, SEO fields and photo. The first sync only runs when you click Sync now; after that it runs every 6 hours. Products with &ldquo;Keep website content&rdquo; ticked keep their name, category, text and photo and only get the price. Items switched off in Rentman are set to Draft, never deleted. Nothing is written to Rentman.</p>
 			<?php if ( $status ) : ?>
 				<p>
 					<strong>Last sync:</strong>
@@ -139,11 +139,25 @@ class SES_RC_Admin {
 				$counts = array_count_values( array_column( $preview['rows'], 'match' ) );
 				echo '<p><strong>Preview ' . esc_html( wp_date( 'j M Y g:i a', (int) $preview['time'] ) ) . ':</strong> ';
 				echo (int) ( $counts['id'] ?? 0 ) . ' linked, ' . (int) ( $counts['sku'] ?? 0 ) . ' matched by SKU, ' . (int) ( $counts['name'] ?? 0 ) . ' matched by name, ' . (int) ( $counts['new'] ?? 0 ) . ' new.</p>';
-				echo '<details><summary>Show list</summary><table class="widefat striped" style="max-width:900px;"><thead><tr><th>Rentman item</th><th>Code</th><th>Match</th><th>Website product</th></tr></thead><tbody>';
+				$changed = 0;
+				foreach ( $preview['rows'] as $row ) {
+					if ( ! empty( $row['product_id'] ) && '' !== (string) ( $row['web_price'] ?? '' ) && '' !== (string) ( $row['new_price'] ?? '' ) && abs( (float) $row['web_price'] - (float) $row['new_price'] ) > 0.009 ) {
+						++$changed;
+					}
+				}
+				if ( $changed ) {
+					echo '<p style="color:#b32d2e;"><strong>' . (int) $changed . ' existing website price(s) would change</strong> (shown in red in the list). Check them before Sync now.</p>';
+				}
+				echo '<details><summary>Show list</summary><table class="widefat striped" style="max-width:1200px;"><thead><tr><th>Rentman item</th><th>Code</th><th>Match</th><th>Website product</th><th>Rentman price (ex GST)</th><th>Website price now</th><th>Website price after sync</th></tr></thead><tbody>';
 				foreach ( $preview['rows'] as $row ) {
 					echo '<tr><td>' . esc_html( $row['name'] ) . ' (#' . (int) $row['rentman_id'] . ')</td><td>' . esc_html( $row['code'] ) . '</td><td>' . esc_html( 'new' === $row['match'] ? 'New product' : 'By ' . $row['match'] ) . '</td><td>';
 					echo $row['product_id'] ? '<a href="' . esc_url( get_edit_post_link( (int) $row['product_id'] ) ) . '">' . esc_html( $row['product_name'] ) . '</a>' : '&ndash;';
-					echo '</td></tr>';
+					$now   = (string) ( $row['web_price'] ?? '' );
+					$after = (string) ( $row['new_price'] ?? '' );
+					$diff  = '' !== $now && '' !== $after && abs( (float) $now - (float) $after ) > 0.009;
+					echo '</td><td>' . ( isset( $row['rentman_price'] ) ? esc_html( '$' . number_format( (float) $row['rentman_price'], 2 ) ) : '&ndash;' ) . '</td>';
+					echo '<td>' . ( '' !== $now ? esc_html( '$' . number_format( (float) $now, 2 ) ) : '&ndash;' ) . '</td>';
+					echo '<td' . ( $diff ? ' style="color:#b32d2e;font-weight:600;"' : '' ) . '>' . ( '' !== $after ? esc_html( '$' . number_format( (float) $after, 2 ) ) : '&ndash;' ) . '</td></tr>';
 				}
 				echo '</tbody></table></details>';
 			}
@@ -160,6 +174,14 @@ class SES_RC_Admin {
 						<td>
 							<input name="pricing_field" id="ses_pricing_field" type="text" class="regular-text" value="<?php echo esc_attr( $settings['pricing_field'] ); ?>" placeholder="e.g. custom_3">
 							<p class="description">The key of the Rentman custom field that says &ldquo;Show price&rdquo; or &ldquo;Price on request&rdquo;. Use Test connection to see the keys. Leave blank to show all prices, and set items one by one on the product screen.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">GST</th>
+						<td>
+							<label><input name="add_gst" type="checkbox" value="1" <?php checked( 1, (int) $settings['add_gst'] ); ?>>
+							Rentman prices are ex GST: add 10% GST to website prices</label>
+							<p class="description">Website prices then include GST, as Australian consumer prices must. Hire requests send Rentman the ex GST rate. Run Preview sync again after changing this.</p>
 						</td>
 					</tr>
 					<tr>

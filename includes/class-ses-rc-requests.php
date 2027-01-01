@@ -78,7 +78,8 @@ class SES_RC_Requests {
 			$rentman_id = $product ? (int) $product->get_meta( SES_RC_Sync::META_ID ) : 0;
 			$on_request = $product && 'request' === SES_RC_Shop::mode( $product );
 			$qty        = (int) $item->get_quantity();
-			$unit       = $product ? (float) $product->get_regular_price() : 0.0;
+			// Website prices include GST when that setting is on; Rentman gets the ex GST rate.
+			$unit       = $product ? SES_RC_Settings::rentman_price( $product->get_regular_price() ) : 0.0;
 
 			$remark[] = sprintf(
 				'%d x %s%s%s',
