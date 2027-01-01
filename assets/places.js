@@ -407,6 +407,8 @@
 		pick( item );
 	} );
 
+	document.addEventListener( 'ses-cleared', ( event ) => event.detail === 'venue-address' && pin && unpin() );
+
 	// React draws the fields, and may draw them again: keep our parts right under them.
 	const fieldFor = ( name ) => document.querySelector( '.wc-block-checkout input[id$="ses-' + name + '"], .wc-block-checkout input[id$="ses/' + name + '"]' );
 	const attach = () => {

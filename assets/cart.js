@@ -55,6 +55,33 @@
 		} catch ( e ) {} // Older browsers open it from the calendar icon.
 	} );
 
+	// Cart: "Clear hire list" under the gear. It asks first.
+	const button = ( text, className, onclick ) => Object.assign( document.createElement( 'button' ), { type: 'button', textContent: text, className, onclick } );
+	if ( document.querySelector( '.wp-block-woocommerce-cart' ) ) {
+		const bar = Object.assign( document.createElement( 'div' ), { className: 'ses-clear-list' } );
+		const ask = () => {
+			const yes = button( 'Yes, clear it', 'ses-clear-yes', () => {
+				yes.disabled = true;
+				yes.textContent = 'Clearing…';
+				wp.apiFetch( { path: '/wc/store/v1/cart/items', method: 'DELETE' } ).then( () => window.location.assign( window.location.pathname ), () => {
+					bar.replaceChildren( 'That didn\'t work. Please refresh the page and try again.' );
+				} );
+			} );
+			bar.replaceChildren( 'Remove all gear from your list?', yes, button( 'No, keep it', 'ses-clear-no', start ) );
+			yes.focus();
+		};
+		const start = () => bar.replaceChildren( button( 'Clear hire list', 'ses-clear-no', ask ) );
+		start();
+		const show = () => {
+			const table = document.querySelector( '.wc-block-cart .wc-block-cart-items' );
+			if ( table && ! bar.isConnected ) {
+				table.after( bar );
+			}
+		};
+		wp.data.subscribe( () => setTimeout( show, 50 ) );
+		show();
+	}
+
 	const { checkoutStore } = wc.wcBlocksData;
 	if ( ! checkoutStore || ! document.querySelector( '.wp-block-woocommerce-checkout' ) ) {
 		return;
@@ -79,8 +106,48 @@
 			sent = '';
 		} );
 	};
+
+	// A small x to empty the boxes people retype most.
+	const clearable = { 'hire-start': 'hire start date', 'hire-end': 'hire end date', venue: 'venue name', 'venue-address': 'event address' };
+	const clear = ( input, name ) => {
+		Object.getOwnPropertyDescriptor( HTMLInputElement.prototype, 'value' ).set.call( input, '' );
+		input.dispatchEvent( new Event( 'input', { bubbles: true } ) );
+		document.dispatchEvent( new CustomEvent( 'ses-cleared', { detail: name } ) );
+		if ( input.type === 'date' ) {
+			if ( name === 'hire-start' ) {
+				document.querySelector( '.wc-block-checkout input[type="date"][id$="hire-end"]' )?.removeAttribute( 'min' );
+			}
+			if ( sent ) { // Back to the one-day price until there are two dates again.
+				sent = '';
+				wc.blocksCheckout.extensionCartUpdate( { namespace: 'ses-rentman-dates', data: {} } ).catch( () => {} );
+			}
+		} else {
+			input.focus();
+		}
+	};
+	const addClear = () => {
+		Object.entries( clearable ).forEach( ( [ name, label ] ) => {
+			const input = document.querySelector( '.wc-block-checkout input[id$="ses-' + name + '"]' );
+			const row = input?.closest( '.wc-block-components-text-input' );
+			if ( ! row ) {
+				return;
+			}
+			let x = row.querySelector( '.ses-x' );
+			if ( ! x ) {
+				x = button( '×', input.type === 'date' ? 'ses-x ses-x-date' : 'ses-x', () => clear( row.querySelector( 'input' ), name ) );
+				x.setAttribute( 'aria-label', 'Clear ' + label );
+				row.append( x );
+				row.classList.add( 'ses-has-x' );
+			}
+			x.hidden = ! input.value;
+		} );
+	};
 	wp.data.subscribe( () => {
 		clearTimeout( timer );
-		timer = setTimeout( sendDates, 400 );
+		timer = setTimeout( () => {
+			sendDates();
+			addClear();
+		}, 400 );
 	} );
+	document.addEventListener( 'input', ( event ) => event.target.closest?.( '.ses-has-x' ) && setTimeout( addClear ) );
 } )( window.wp, window.wc );
