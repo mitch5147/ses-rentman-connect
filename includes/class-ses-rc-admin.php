@@ -156,7 +156,7 @@ class SES_RC_Admin {
 					<p><span style="color:#0BA14B;font-weight:600;">&#10003; Token saved.</span> For security it is never shown again. Paste a new one below to replace it.</p>
 				<?php else : ?>
 					<p><span style="color:#b32d2e;font-weight:600;">&#10007; No token yet.</span> In Rentman, go to Configuration &gt; Integrations &gt; API, create a token with these permissions, then paste it here:
-					Equipment (read), Generic (read), Files (read), Requests (read and write), and Financial prices.</p>
+					Equipment (read), Generic (read), Files (read), Requests (read and write), Projects (read), Project equipment (read), and Financial prices.</p>
 				<?php endif; ?>
 				<?php if ( ! SES_RC_Token::crypto_ok() ) : ?>
 					<div class="notice notice-error inline"><p>This server's PHP has no sodium encryption, so the token can't be stored here. Add it to wp-config.php instead.</p></div>
@@ -436,6 +436,8 @@ class SES_RC_Admin {
 			'Generic (read), for categories'  => '/folders?limit=1&fields=id',
 			'Files (read), for photos'        => '/files?limit=1&fields=id',
 			'Requests (read)'                 => '/projectrequests?limit=1&fields=id',
+			'Projects (read), for following Rentman jobs'          => '/statuses?limit=1&fields=id',
+			'Project equipment (read), for following Rentman jobs' => '/projectequipment?limit=1&fields=id',
 		);
 		$missing = array();
 		foreach ( $checks as $label => $path ) {
