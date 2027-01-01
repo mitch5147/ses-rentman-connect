@@ -144,6 +144,9 @@ class SES_RC_Admin {
 					echo '<p>Left off: ' . (int) $n . ' &times; ' . esc_html( $why ) . '.</p>';
 				}
 				$checks = array_filter( $preview['rows'], static fn( $r ) => ! empty( $r['check'] ) );
+				if ( ! $checks ) {
+					echo '<p style="color:#0a7d3b;">&#10003; No hire items named like sale items to check.</p>';
+				}
 				if ( $checks ) {
 					echo '<p style="color:#b26200;"><strong>' . count( $checks ) . ' hire item(s) have &ldquo;sale&rdquo; or &ldquo;Shop |&rdquo; in the name</strong> (marked &ldquo;Check&rdquo; in the list). If any is really for sale, set it to Sale in Rentman or switch off &ldquo;In webshop&rdquo;.</p>';
 				}
@@ -155,6 +158,14 @@ class SES_RC_Admin {
 				}
 				if ( $changed ) {
 					echo '<p style="color:#b32d2e;"><strong>' . (int) $changed . ' existing website price(s) would change</strong> (shown in red in the list). Check them before Sync now.</p>';
+				} else {
+					echo '<p style="color:#0a7d3b;">&#10003; No existing website prices change.</p>';
+				}
+				$zero = array_filter( $preview['rows'], static fn( $r ) => 'skip' !== $r['match'] && isset( $r['rentman_price'] ) && (float) $r['rentman_price'] <= 0 );
+				if ( $zero ) {
+					echo '<p style="color:#b26200;"><strong>' . count( $zero ) . ' item(s) have no price ($0) in Rentman</strong>, so they will show &ldquo;Price on request&rdquo; (marked in the list). Add a day rate in Rentman to show a price.</p>';
+				} else {
+					echo '<p style="color:#0a7d3b;">&#10003; Every item has a price in Rentman.</p>';
 				}
 				echo '<details><summary>Show list</summary><table class="widefat striped" style="max-width:1200px;"><thead><tr><th>Rentman item</th><th>Code</th><th>Category</th><th>Match</th><th>Website product</th><th>Rentman price (ex GST)</th><th>Website price now</th><th>Website price after sync</th></tr></thead><tbody>';
 				foreach ( $preview['rows'] as $row ) {
@@ -165,7 +176,12 @@ class SES_RC_Admin {
 					$diff  = '' !== $now && '' !== $after && abs( (float) $now - (float) $after ) > 0.009;
 					echo '</td><td>' . ( isset( $row['rentman_price'] ) ? esc_html( '$' . number_format( (float) $row['rentman_price'], 2 ) ) : '&ndash;' ) . '</td>';
 					echo '<td>' . ( '' !== $now ? esc_html( '$' . number_format( (float) $now, 2 ) ) : '&ndash;' ) . '</td>';
-					echo '<td' . ( $diff ? ' style="color:#b32d2e;font-weight:600;"' : '' ) . '>' . ( '' !== $after ? esc_html( '$' . number_format( (float) $after, 2 ) ) : '&ndash;' ) . '</td></tr>';
+					$is_zero = 'skip' !== $row['match'] && isset( $row['rentman_price'] ) && (float) $row['rentman_price'] <= 0;
+					if ( $is_zero ) {
+						echo '<td style="color:#b26200;font-weight:600;">Price on request ($0 in Rentman)</td></tr>';
+					} else {
+						echo '<td' . ( $diff ? ' style="color:#b32d2e;font-weight:600;"' : '' ) . '>' . ( '' !== $after ? esc_html( '$' . number_format( (float) $after, 2 ) ) : '&ndash;' ) . '</td></tr>';
+					}
 				}
 				echo '</tbody></table></details>';
 			}

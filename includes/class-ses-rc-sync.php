@@ -441,6 +441,10 @@ class SES_RC_Sync {
 	 * Any value containing "request" (or "no"/"false"/"0" for a yes/no field named "show price") means price on request.
 	 */
 	private function pricing_mode_from_rentman( array $record ): string {
+		// No day rate in Rentman: never show $0, ask for a price instead.
+		if ( array_key_exists( 'price', $record ) && (float) $record['price'] <= 0 ) {
+			return 'request';
+		}
 		$key = SES_RC_Settings::get( 'pricing_field' );
 		if ( '' === $key ) {
 			return '';

@@ -58,7 +58,10 @@ class SES_RC_Shop {
 			return $override;
 		}
 		$rentman = (string) $product->get_meta( SES_RC_Sync::META_MODE_RENTMAN );
-		return 'request' === $rentman ? 'request' : 'show';
+		if ( 'request' === $rentman || (float) $product->get_regular_price() <= 0 ) {
+			return 'request'; // Also never show a $0 day rate.
+		}
+		return 'show';
 	}
 
 	public function price_html( $html, $product ) {
