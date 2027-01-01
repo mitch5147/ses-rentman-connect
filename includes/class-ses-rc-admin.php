@@ -301,6 +301,37 @@ class SES_RC_Admin {
 							<p class="description"><?php echo SES_RC_Settings::live() ? '<strong style="color:#b32d2e;">LIVE: requests go into your real Rentman account.</strong>' : '<strong style="color:#0BA14B;">Test mode:</strong> requests are saved on the order only (see the &ldquo;Rentman request&rdquo; box on each order). Nothing is sent to Rentman.'; ?></p>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row">Follow Rentman jobs</th>
+						<td>
+							<label><input name="watch_rentman" type="checkbox" value="1" <?php checked( 1, (int) $settings['watch_rentman'] ); ?>>
+							Confirm, update and cancel website bookings from their Rentman job</label>
+							<p class="description">When the job reaches a confirmed status, the order is changed to match the job (gear, crew, transport, total + GST) and a guest's card is charged. Changes after that are emailed to you with a link to the order. Needs a token with Projects (read) and Project equipment (read). Checks every 15 minutes, and straight away when Rentman's webhook is set up.</p>
+							<?php
+							$last = get_option( SES_RC_Watch::LAST_OPTION );
+							if ( is_array( $last ) && ! empty( $last['at'] ) ) {
+								echo '<p class="description">Last check: ' . esc_html( wp_date( 'j M Y g:ia', (int) $last['at'] ) ) . ', ' . (int) $last['checked'] . ' booking(s).' . ( ! empty( $last['error'] ) ? ' <strong style="color:#b32d2e;">Problem: ' . esc_html( $last['error'] ) . '</strong>' : '' ) . '</p>';
+							}
+							?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">Rentman statuses</th>
+						<td>
+							<p><label>Confirmed: <input name="confirm_statuses" type="text" class="regular-text" value="<?php echo esc_attr( $settings['confirm_statuses'] ); ?>"></label></p>
+							<p><label>Past confirmed: <input name="later_statuses" type="text" class="regular-text" value="<?php echo esc_attr( $settings['later_statuses'] ); ?>"></label></p>
+							<p><label>Cancelled: <input name="cancel_statuses" type="text" class="regular-text" value="<?php echo esc_attr( $settings['cancel_statuses'] ); ?>"></label></p>
+							<p class="description">Status names exactly as in Rentman, comma separated. Any other status (Inquiry, Draft, Pending&hellip;) does nothing. A job that reaches &ldquo;past confirmed&rdquo; without being confirmed is emailed to you and not charged.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_webhook_token">Rentman webhook</label></th>
+						<td>
+							<p>URL to paste in Rentman (Configuration &rarr; Integrations &rarr; Webhooks): <code><?php echo esc_html( SES_RC_Watch::webhook_url() ); ?></code></p>
+							<input name="webhook_token" id="ses_webhook_token" type="password" class="regular-text" value="" autocomplete="off" placeholder="<?php echo '' !== SES_RC_Watch::webhook_token() ? 'Saved (paste a new one to replace)' : 'Paste the token Rentman shows'; ?>">
+							<p class="description">Rentman signs every webhook with this token, so the website ignores anything that didn't come from your Rentman. Stored encrypted and never shown.</p>
+						</td>
+					</tr>
 				</table>
 				<?php submit_button( 'Save settings' ); ?>
 			</form>
