@@ -33,3 +33,12 @@ Install and connect the official WooCommerce Stripe plugin. "Book as a guest" th
 - If there is no usable hold (ran out, total went up, or a "Price on request" item), Confirm emails the guest a link to pay instead.
 - With "Follow Rentman jobs" on (off by default), Confirmed in Rentman does the same as Confirm, and Cancelled the same as Decline. Each happens once. If the price doesn't match or the charge fails, nothing is charged and the team is emailed.
 - If the job's price changes after the guest has paid, the order shows one button: "Send pay link for the extra" or "Refund the difference". Nothing is charged or refunded until it is pressed. Use that button, not WooCommerce's own Refund, for these changes, because the order total has already dropped.
+
+## Staff bookings page
+
+`/staff-bookings/` lists website bookings for the team: what needs doing first, then what hires are coming up. Staff confirm, price and change jobs in Rentman; the page adds only what Rentman can't do (pay link, refund of a difference, send again), plus Confirm and Decline for when Rentman can't be used.
+
+- Add people under Users > Add New with the role "Booking staff". They see this page and nothing else in WordPress. Administrators and shop managers can use it too.
+- Every press is written on the booking with the person's name, and asks first, showing the amount.
+- Paste the address of any Rentman job under WooCommerce > Rentman Connect > Settings to turn on the page's Rentman buttons.
+- A booking cancelled in Rentman after the guest paid is listed, but refunding it is done on the WooCommerce order.

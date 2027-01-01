@@ -500,7 +500,7 @@ class SES_RC_Watch {
 				'',
 				'Order #' . $order->get_order_number() . ': ' . $order->get_formatted_billing_full_name() . ' ' . $order->get_billing_company(),
 				'Rentman job: #' . $order->get_meta( self::META_PROJECT ),
-				'Open the order: ' . $order->get_edit_order_url(),
+				'Open the booking: ' . SES_RC_Staff::url( $order ),
 			)
 		);
 		$headers = array();

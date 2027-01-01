@@ -325,6 +325,14 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="ses_job_url">Staff bookings page</label></th>
+						<td>
+							<p>Staff open: <a href="<?php echo esc_url( SES_RC_Staff::url() ); ?>"><?php echo esc_html( SES_RC_Staff::url() ); ?></a></p>
+							<input name="job_url" id="ses_job_url" type="text" class="large-text" value="<?php echo esc_attr( (string) get_option( SES_RC_Staff::JOB_URL, '' ) ); ?>" placeholder="Open any job in Rentman and paste its web address">
+							<p class="description">Used for the page's Rentman buttons. To add someone: Users &rarr; Add New, role &ldquo;Booking staff&rdquo;. They see this page only, and can send pay links and refunds.</p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><label for="ses_webhook_token">Rentman webhook</label></th>
 						<td>
 							<p>URL to paste in Rentman (Configuration &rarr; Integrations &rarr; Webhooks): <code><?php echo esc_html( SES_RC_Watch::webhook_url() ); ?></code></p>

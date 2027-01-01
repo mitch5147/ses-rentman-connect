@@ -383,7 +383,7 @@ class SES_RC_Signin {
 	}
 
 	private static function is_staff( WP_User $user ): bool {
-		return user_can( $user, 'edit_posts' ) || user_can( $user, 'manage_woocommerce' );
+		return user_can( $user, 'edit_posts' ) || user_can( $user, 'manage_woocommerce' ) || user_can( $user, SES_RC_Staff::CAP );
 	}
 
 	private static function slot( string $secret ): string {

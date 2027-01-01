@@ -129,7 +129,7 @@ class SES_RC_Requests {
 		if ( '' !== $order->get_customer_note() ) {
 			$remark[] = 'Customer notes: ' . $order->get_customer_note();
 		}
-		$remark[] = 'WooCommerce order: ' . $order->get_edit_order_url();
+		$remark[] = 'Website booking: ' . SES_RC_Staff::url( $order );
 
 		$request = array(
 			'name'                      => sprintf( '%s Webshop Project (web #%s)', $who, $order->get_order_number() ),
@@ -256,7 +256,7 @@ class SES_RC_Requests {
 			$lines[] = 'NEXT STEP: check availability and price in Rentman, then open the order below and press Confirm or Decline. If the price changed, edit it on the order first.';
 		}
 		$lines[] = '';
-		$lines[] = $order->get_edit_order_url();
+		$lines[] = SES_RC_Staff::url( $order );
 
 		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ), self::reply_to_customer( $order ) );
 	}

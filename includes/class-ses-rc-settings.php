@@ -55,6 +55,9 @@ class SES_RC_Settings {
 		}
 		update_option( self::OPTION, $clean, false );
 
+		// Address of any Rentman job, so the staff page can open the right one. Blank or not Rentman = no links.
+		update_option( SES_RC_Staff::JOB_URL, SES_RC_Staff::clean_job_url( (string) ( $input['job_url'] ?? '' ) ), false );
+
 		// Rentman's webhook token: stored encrypted, never shown. Blank keeps the saved one.
 		$hook = trim( (string) ( $input['webhook_token'] ?? '' ) );
 		if ( '' !== $hook && SES_RC_Token::crypto_ok() ) {

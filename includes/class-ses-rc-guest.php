@@ -635,7 +635,7 @@ class SES_RC_Guest {
 		return wc_get_orders( array( 'limit' => -1, 'type' => 'shop_order', 'meta_key' => self::META_EXTRA_FOR, 'meta_value' => (string) $order->get_id() ) ); // phpcs:ignore WordPress.DB.SlowDBQuery
 	}
 
-	private static function unpaid_extra( WC_Order $order ): ?WC_Order {
+	public static function unpaid_extra( WC_Order $order ): ?WC_Order {
 		foreach ( self::extras( $order ) as $extra ) {
 			if ( $extra->has_status( array( 'pending', 'failed' ) ) ) {
 				return $extra;
@@ -935,7 +935,7 @@ class SES_RC_Guest {
 	private function mail_team( WC_Order $order, string $subject, array $lines ): void {
 		$lines[] = '';
 		$lines[] = 'Guest: ' . $order->get_formatted_billing_full_name() . ', ' . $order->get_billing_phone() . ', ' . $order->get_billing_email();
-		$lines[] = $order->get_edit_order_url();
+		$lines[] = SES_RC_Staff::url( $order );
 		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ), SES_RC_Requests::reply_to_customer( $order ) );
 	}
 }
