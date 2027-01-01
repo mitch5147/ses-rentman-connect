@@ -35,6 +35,7 @@ class SES_RC_Guest {
 
 	const META_PAID      = '_ses_paid';         // What the guest first paid, before any changes.
 	const META_RETURNED  = '_ses_returned';     // Given back through "Refund the difference".
+	const META_CANCELLED = '_ses_cancel_refund'; // Given back when a paid booking was cancelled. 0 = nothing.
 	const META_EXTRA_FOR = '_ses_extra_for';    // On a small extra order: the booking it belongs to.
 	const META_LINK_SUM  = '_ses_link_amount';  // Total in the last pay link we emailed.
 
@@ -683,7 +684,7 @@ class SES_RC_Guest {
 	 * WooCommerce's own refunds are left out on purpose: those are separate decisions, such as goodwill.
 	 */
 	public static function difference( WC_Order $order ): float {
-		if ( ! $order->is_paid() || ! $order->meta_exists( self::META_PAID ) || $order->get_meta( self::META_EXTRA_FOR ) ) {
+		if ( ! $order->is_paid() || ! $order->meta_exists( self::META_PAID ) || $order->get_meta( self::META_EXTRA_FOR ) || $order->meta_exists( self::META_CANCELLED ) ) {
 			return 0.0;
 		}
 		$paid = (float) $order->get_meta( self::META_PAID ) - (float) $order->get_meta( self::META_RETURNED );
@@ -749,30 +750,108 @@ class SES_RC_Guest {
 				if ( $sum <= 0 ) {
 					return 'There is nothing to refund.';
 				}
-				$gateway  = WC()->payment_gateways()->payment_gateways()['stripe'] ?? null;
-				$returned = (float) $order->get_meta( self::META_RETURNED );
-				$left     = round( (float) $order->get_meta( self::META_PAID ) - $returned - (float) $order->get_total_refunded(), 2 );
-				if ( ! $gateway ) {
-					return 'Stripe is switched off, so nothing was refunded.';
-				}
-				if ( $sum > $left ) {
-					return sprintf( 'Only %s can go back on this payment. Refund the guest\'s extra payment from its own order instead.', self::money( max( 0, $left ) ) );
-				}
-				// Same key for the same refund: if Stripe's answer gets lost, pressing again can't pay it twice.
-				$key    = static fn( $k, $request ) => is_array( $request ) && isset( $request['charge'] ) ? 'ses-refund-' . $order->get_id() . '-' . $order->get_transaction_id() . '-' . $returned . '-' . $sum : $k;
-				add_filter( 'wc_stripe_idempotency_key', $key, 10, 2 );
-				$result = $gateway->process_refund( $order->get_id(), $sum, 'Booking changed' );
-				remove_filter( 'wc_stripe_idempotency_key', $key, 10 );
-				if ( true !== $result ) {
-					$why = is_wp_error( $result ) ? trim( strtok( $result->get_error_message(), "\n" ) ) : '';
-					$why = '' === $why || str_contains( $why, 'WP_Error' ) ? 'Stripe did not answer. Try again in a minute.' : $why;
-					return 'The refund did not go through: ' . $why;
+				$problem = $this->give_back( $order, $sum, 'Booking changed' );
+				if ( '' !== $problem ) {
+					return $problem;
 				}
 				$order = wc_get_order( $order->get_id() );
-				$order->update_meta_data( self::META_RETURNED, wc_format_decimal( $returned + $sum, 2 ) );
-				$order->save();
 				$this->mail_guest( $order, 'Your booking changed: refund on its way', array( 'We\'ve updated your booking, and it now costs less.', sprintf( 'We\'ve refunded %s to your card. Your bank can take a few days to show it.', self::money( $sum ) ) ) );
 				$this->mail_team( $order, 'Refund sent', array( self::money( $sum ) . ' refunded to the guest\'s card.' ) );
+				return '';
+			}
+		);
+	}
+
+	/** What can still go back to the card on this one payment. */
+	private static function left( WC_Order $order ): float {
+		return max( 0.0, round( (float) $order->get_meta( self::META_PAID ) - (float) $order->get_meta( self::META_RETURNED ) - (float) $order->get_total_refunded(), 2 ) );
+	}
+
+	/** Send money back on one payment, and remember it. @return string Problem to show, or '' when it worked. */
+	private function give_back( WC_Order $order, float $sum, string $reason ): string {
+		$gateway  = WC()->payment_gateways()->payment_gateways()['stripe'] ?? null;
+		$returned = (float) $order->get_meta( self::META_RETURNED );
+		if ( ! $gateway ) {
+			return 'Stripe is switched off, so nothing was refunded.';
+		}
+		if ( $sum > self::left( $order ) ) {
+			return sprintf( 'Only %s can go back on this payment. Refund the guest\'s extra payment from its own order instead.', self::money( self::left( $order ) ) );
+		}
+		// Same key for the same refund: if Stripe's answer gets lost, pressing again can't pay it twice.
+		$key    = static fn( $k, $request ) => is_array( $request ) && isset( $request['charge'] ) ? 'ses-refund-' . $order->get_id() . '-' . $order->get_transaction_id() . '-' . $returned . '-' . $sum : $k;
+		add_filter( 'wc_stripe_idempotency_key', $key, 10, 2 );
+		$result = $gateway->process_refund( $order->get_id(), $sum, $reason );
+		remove_filter( 'wc_stripe_idempotency_key', $key, 10 );
+		if ( true !== $result ) {
+			$why = is_wp_error( $result ) ? trim( strtok( $result->get_error_message(), "\n" ) ) : '';
+			$why = '' === $why || str_contains( $why, 'WP_Error' ) ? 'Stripe did not answer. Try again in a minute.' : $why;
+			return 'The refund did not go through: ' . $why;
+		}
+		$order = wc_get_order( $order->get_id() );
+		$order->update_meta_data( self::META_RETURNED, wc_format_decimal( $returned + $sum, 2 ) );
+		$order->save();
+		return '';
+	}
+
+	/* ---------- Cancelled after the guest paid ---------- */
+
+	/** The booking's own payment, then any extras paid later. @return WC_Order[] */
+	private static function payments( WC_Order $order ): array {
+		return array_merge( array( $order ), array_filter( self::extras( $order ), static fn( $extra ) => $extra->is_paid() ) );
+	}
+
+	/** Everything the guest has paid for this booking that we still hold. */
+	public static function refundable( WC_Order $order ): float {
+		return round( array_sum( array_map( array( self::class, 'left' ), self::payments( $order ) ) ), 2 );
+	}
+
+	/** What was given back when this booking was cancelled, or null while nobody has decided. */
+	public static function cancel_refund( WC_Order $order ): ?float {
+		return $order->meta_exists( self::META_CANCELLED ) ? (float) $order->get_meta( self::META_CANCELLED ) : null;
+	}
+
+	/**
+	 * Give back all or part of a cancelled booking. 0 = keep it all, and close the booking.
+	 *
+	 * @return string Problem to show, or '' when it worked.
+	 */
+	public function refund_cancelled( WC_Order $order, float $sum ): string {
+		return $this->one_at_a_time(
+			$order,
+			function ( WC_Order $order ) use ( $sum ): string {
+				if ( ! $order->is_paid() || 'cancelled' !== $order->get_meta( SES_RC_Watch::META_STATE ) || null !== self::cancel_refund( $order ) ) {
+					return 'There is no cancelled booking to refund here.';
+				}
+				if ( $sum < 0 || $sum > self::refundable( $order ) ) {
+					return sprintf( 'You can refund up to %s.', self::money( self::refundable( $order ) ) );
+				}
+				$to_go = round( $sum, 2 );
+				foreach ( self::payments( $order ) as $payment ) {
+					$part = min( $to_go, self::left( $payment ) );
+					if ( $part <= 0 ) {
+						continue;
+					}
+					$problem = $this->give_back( $payment, $part, 'Booking cancelled' );
+					if ( '' !== $problem ) {
+						$done = round( $sum - $to_go, 2 );
+						return $done > 0 ? self::money( $done ) . ' was refunded, but not the other ' . self::money( $to_go ) . '. ' . $problem : $problem;
+					}
+					$to_go = round( $to_go - $part, 2 );
+				}
+				$order = wc_get_order( $order->get_id() );
+				$order->update_meta_data( self::META_CANCELLED, wc_format_decimal( $sum, 2 ) );
+				$order->save();
+				$this->mail_guest(
+					$order,
+					'Your booking is cancelled',
+					array(
+						'We\'ve cancelled your booking.',
+						$sum > 0
+							? sprintf( 'We\'ve refunded %s to your card. Your bank can take a few days to show it.', self::money( $sum ) )
+							: 'No refund has been made. Reply to this email if you have a question about that.',
+					)
+				);
+				$this->mail_team( $order, $sum > 0 ? 'Cancelled booking refunded' : 'Cancelled booking closed, no refund', array( self::money( $sum ) . ' refunded to the guest\'s card.' ) );
 				return '';
 			}
 		);
@@ -815,7 +894,7 @@ class SES_RC_Guest {
 		}
 		if ( $order->is_paid() ) {
 			self::cancel_unpaid_extra( $order );
-			$this->mail_team( $order, 'ACTION NEEDED: cancelled in Rentman after the guest paid', array( 'Nothing was refunded. If the guest should get money back, open the order and use Refund.' ) );
+			$this->mail_team( $order, 'ACTION NEEDED: cancelled in Rentman after the guest paid', array( 'Nothing was refunded. Open the booking and press Refund to choose how much goes back.' ) );
 			return;
 		}
 		$problem = $this->decline( $order );
@@ -885,6 +964,10 @@ class SES_RC_Guest {
 	}
 
 	private function render_paid( WC_Order $order ): void {
+		if ( null !== self::cancel_refund( $order ) ) {
+			echo '<p><strong>Cancelled. Refunded: ' . esc_html( self::money( self::cancel_refund( $order ) ) ) . '</strong></p>';
+			return;
+		}
 		$owed  = self::difference( $order );
 		$extra = self::unpaid_extra( $order );
 		if ( abs( $owed ) < 0.01 ) {

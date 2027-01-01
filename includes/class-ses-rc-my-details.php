@@ -97,7 +97,7 @@ class SES_RC_My_Details {
 		if ( SES_RC_Guest::is_guest_order( $order ) && abs( SES_RC_Guest::difference( $order ) ) >= 0.01 ) {
 			return 'Booking ' . $number . ' still has money to settle. The details can be deleted once that\'s done.';
 		}
-		if ( $order->has_status( array( 'cancelled', 'refunded', 'failed', 'completed', 'checkout-draft' ) ) || $order->get_meta( self::META_BACK ) ) {
+		if ( $order->has_status( array( 'cancelled', 'refunded', 'failed', 'completed', 'checkout-draft' ) ) || $order->get_meta( self::META_BACK ) || null !== SES_RC_Guest::cancel_refund( $order ) ) {
 			return '';
 		}
 		$hire = SES_RC_Shop::hire_details( $order );

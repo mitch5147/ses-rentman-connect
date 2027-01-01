@@ -129,7 +129,9 @@ class SES_RC_Staff {
 		$closed = $order->has_status( array( 'cancelled', 'refunded' ) );
 		$link   = 'yes' === $order->get_meta( SES_RC_Guest::META_PAY_READY );
 		$until  = (int) $order->get_meta( SES_RC_Guest::META_HOLD_END );
-		$owed   = $guest ? SES_RC_Guest::difference( $order ) : 0.0;
+		$owed   = $guest && 'cancelled' !== $state ? SES_RC_Guest::difference( $order ) : 0.0; // Once cancelled, there is one refund to decide.
+		$given  = SES_RC_Guest::cancel_refund( $order ) ?? (float) $order->get_total_refunded();
+		$decide = $paid && 'cancelled' === $state && null === SES_RC_Guest::cancel_refund( $order ) && (float) $order->get_total_refunded() <= 0 && SES_RC_Guest::refundable( $order ) > 0;
 		$extra  = $owed > 0 ? SES_RC_Guest::unpaid_extra( $order ) : null;
 		$yes    = 'confirmed' === $state || $link || $order->has_status( array( 'processing', 'completed' ) );
 		$wait   = $guest && ! $paid && ! $closed && ! $link; // Nobody has charged the guest or sent them a link.
@@ -149,6 +151,10 @@ class SES_RC_Staff {
 			$payment = array( 'gry', 'On account' );
 		} elseif ( $closed ) {
 			$payment = array( 'gry', 'Nothing to pay' );
+		} elseif ( $decide ) {
+			$payment = array( 'amb', 'Refund to decide' );
+		} elseif ( $paid && 'cancelled' === $state ) {
+			$payment = array( 'gry', $given > 0 ? self::money( $given ) . ' refunded' : 'No refund' );
 		} elseif ( $owed > 0 ) {
 			$payment = $extra ? array( 'gry', self::money( $owed ) . ' link sent' ) : array( 'amb', self::money( $owed ) . ' to collect' );
 		} elseif ( $owed < 0 ) {
@@ -172,8 +178,8 @@ class SES_RC_Staff {
 		if ( 'failed' === $sent && ! $closed ) {
 			$need( 1, 'red', 'Not in Rentman', 'The booking didn\'t send.', 'resend' );
 		}
-		if ( $paid && 'cancelled' === $state && ! $closed && (float) $order->get_total_refunded() <= 0 ) {
-			$need( 3, 'red', 'Cancelled after paying', 'The job was cancelled in Rentman. Ask a manager about a refund.' );
+		if ( $decide && ! $closed ) {
+			$need( 3, 'red', 'Cancelled after paying', 'They paid ' . self::money( SES_RC_Guest::refundable( $order ) ) . '. Choose how much goes back.', 'giveback' );
 		}
 		if ( $wait && $until && ! $over ) {
 			if ( $until <= time() ) {
@@ -249,7 +255,7 @@ class SES_RC_Staff {
 	 * What a button will do to this booking right now, or null when it doesn't apply.
 	 * "sum" is the amount shown when asking; it must still be the same when they say yes.
 	 */
-	private static function step( string $do, array $b ): ?array {
+	private static function step( string $do, array $b, ?float $amount = null ): ?array {
 		$order = $b['order'];
 		$total = self::money( $order->get_total() );
 		switch ( $do ) {
@@ -261,6 +267,31 @@ class SES_RC_Staff {
 					'sum'    => -$b['owed'],
 					'done'   => self::money( -$b['owed'] ) . ' refunded.',
 				) : null;
+			case 'giveback':
+				if ( ! $b['todo'] || 'giveback' !== $b['todo']['do'] ) {
+					return null;
+				}
+				$most = SES_RC_Guest::refundable( $order );
+				$step = array(
+					'button' => 'Refund',
+					'ask'    => 'How much goes back to ' . $b['who'] . '?',
+					'text'   => 'They paid ' . self::money( $most ) . '. Lower it to keep a cancellation fee, or type 0 to keep it all.',
+					'sum'    => $most,
+					'most'   => $most, // Has a box to type in.
+					'done'   => '',
+				);
+				if ( null === $amount || $amount < 0 || $amount > $most ) {
+					return $step;
+				}
+				$keep = self::money( $most - $amount );
+				return array(
+					'button' => $amount > 0 ? 'Refund ' . self::money( $amount ) : 'Keep it all',
+					'ask'    => $amount > 0 ? 'Refund ' . self::money( $amount ) . ' to ' . $b['who'] . '?' : 'Give ' . $b['who'] . ' no refund?',
+					'text'   => $amount > 0 ? ( $amount < $most ? 'We keep ' . $keep . '. ' : 'They get everything back. ' ) . 'The refund goes to the card they paid with, and we email them. You can\'t undo this.' : 'We keep ' . $keep . ', and email them that the booking is cancelled.',
+					'sum'    => $most,
+					'amount' => $amount,
+					'done'   => $amount > 0 ? self::money( $amount ) . ' refunded.' : 'Closed with no refund.',
+				);
 			case 'extra':
 				return $b['owed'] > 0 ? array(
 					'button' => $b['extra'] ? 'Email the link again' : 'Send ' . self::money( $b['owed'] ) . ' pay link',
@@ -325,8 +356,16 @@ class SES_RC_Staff {
 		return is_array( $stamp ) ? $stamp[0] . ', ' . wp_date( 'j M Y, g:ia', (int) $stamp[1] ) : '';
 	}
 
-	private function run( string $do, WC_Order $order ): string {
+	/** A typed amount such as "150", "$150.50" or "1,200". Null when it isn't one. */
+	private static function typed( $value ): ?float {
+		$value = str_replace( array( '$', ',', ' ' ), '', sanitize_text_field( wp_unslash( is_string( $value ) ? $value : '' ) ) );
+		return preg_match( '/^\d{1,7}(\.\d{1,2})?$/', $value ) ? (float) $value : null;
+	}
+
+	private function run( string $do, WC_Order $order, ?float $amount = null ): string {
 		switch ( $do ) {
+			case 'giveback':
+				return null === $amount ? 'Type how much to refund first.' : $this->guest->refund_cancelled( $order, $amount );
 			case 'refund':
 				return $this->guest->refund_difference( $order );
 			case 'extra':
@@ -365,17 +404,18 @@ class SES_RC_Staff {
 	private function press( WC_Order $order ): void {
 		$do   = sanitize_key( wp_unslash( $_POST['do'] ?? '' ) );
 		$sum  = (float) sanitize_text_field( wp_unslash( $_POST['sum'] ?? '' ) );
+		$amount = self::typed( $_POST['amount'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- cleaned in typed().
 		$good = false;
 		$text = 'That took too long, so nothing was done. Please try again.';
 		if ( wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ?? '' ) ), 'ses_staff_' . $do . '_' . $order->get_id() ) ) {
-			$step = self::step( $do, self::look( $order ) );
-			if ( ! $step || abs( $step['sum'] - $sum ) > 0.001 ) {
+			$step = self::step( $do, self::look( $order ), $amount );
+			if ( ! $step || isset( $step['most'] ) || abs( $step['sum'] - $sum ) > 0.001 ) {
 				$text = 'This booking changed while you were looking, so nothing was done. Check it and try again.';
 			} else {
 				$who = wp_get_current_user()->display_name;
 				// Written first, so there is a record even if something breaks half way.
 				$order->add_order_note( $who . ' pressed "' . $step['button'] . '" on the staff page.' );
-				$problem = $this->run( $do, wc_get_order( $order->get_id() ) );
+				$problem = $this->run( $do, wc_get_order( $order->get_id() ), $amount );
 				$good    = '' === $problem;
 				$text    = $good ? $step['done'] : $problem;
 				if ( ! $good ) {
@@ -501,7 +541,7 @@ class SES_RC_Staff {
 			$html .= '<div class="l"><span>Paid</span><b>' . esc_html( self::money( (float) $order->get_total() - $b['owed'] ) ) . '</b></div>';
 			$html .= '<div class="l"><b>' . ( $b['owed'] > 0 ? 'To collect' : 'To refund' ) . '</b>' . self::pill( array( 'amb', self::money( abs( $b['owed'] ) ) ) ) . '</div>';
 		}
-		foreach ( array( 'resend', 'refund', 'extra' ) as $do ) {
+		foreach ( array( 'resend', 'giveback', 'refund', 'extra' ) as $do ) {
 			$html .= $this->ask_button( $do, $b, true );
 		}
 		if ( $b['todo'] && 'confirm' === $b['todo']['do'] ) {
@@ -541,12 +581,22 @@ class SES_RC_Staff {
 		}
 		$html .= '</div>';
 
-		$step = '' !== $ask ? self::step( $ask, $b ) : null;
-		if ( $step ) {
+		// phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- only what to show; cleaned in typed().
+		$typed = isset( $_GET['amount'] ) ? self::typed( $_GET['amount'] ) : null;
+		$step  = '' !== $ask ? self::step( $ask, $b, $typed ) : null;
+		if ( $step && isset( $step['most'] ) ) {
+			$wrong = isset( $_GET['amount'] ); // phpcs:ignore WordPress.Security.NonceVerification
+			$html .= '<div class="veil"></div><form class="sure" method="get" action="' . esc_url( self::url() ) . '" role="dialog" aria-labelledby="sure"><h1 id="sure">' . esc_html( $step['ask'] ) . '</h1><p class="s" id="hint">' . esc_html( $step['text'] ) . '</p>'
+				. ( $wrong ? '<p class="say red" role="alert">Type an amount from $0 to ' . esc_html( self::money( $step['most'] ) ) . '.</p>' : '' )
+				. '<input type="hidden" name="booking" value="' . esc_attr( (string) $order->get_id() ) . '"><input type="hidden" name="ask" value="' . esc_attr( $ask ) . '">'
+				. '<label class="sum">$<input name="amount" type="text" inputmode="decimal" autocomplete="off" aria-label="Amount to refund" aria-describedby="hint" value="' . esc_attr( number_format( $step['most'], 2, '.', '' ) ) . '"></label>'
+				. '<button class="btn go" type="submit">Next</button><a class="btn" href="' . esc_url( self::url( $order ) ) . '">Go back</a></form>';
+		} elseif ( $step ) {
 			$html .= '<div class="veil"></div><form class="sure" method="post" action="' . esc_url( self::url( $order ) ) . '" onsubmit="this.querySelector(\'button\').disabled=true" role="dialog" aria-labelledby="sure"><h1 id="sure">' . esc_html( $step['ask'] ) . '</h1><p class="s">' . esc_html( $step['text'] )
 				. '</p><p class="s">Your name, ' . esc_html( wp_get_current_user()->display_name ) . ', is saved on the booking.</p>'
 				. wp_nonce_field( 'ses_staff_' . $ask . '_' . $order->get_id(), '_wpnonce', false, false )
 				. '<input type="hidden" name="do" value="' . esc_attr( $ask ) . '"><input type="hidden" name="sum" value="' . esc_attr( (string) $step['sum'] ) . '">'
+				. ( isset( $step['amount'] ) ? '<input type="hidden" name="amount" value="' . esc_attr( number_format( $step['amount'], 2, '.', '' ) ) . '">' : '' )
 				. '<button class="btn go" type="submit">Yes, ' . esc_html( lcfirst( $step['button'] ) ) . '</button><a class="btn" href="' . esc_url( self::url( $order ) ) . '">Go back</a></form>';
 		}
 		$this->show( $b['who'], $html );
@@ -611,7 +661,7 @@ main{max-width:1240px;margin:0 auto;padding:28px 32px 48px}h1{font-size:26px;lin
 .btn{display:block;width:100%;text-align:center;border-radius:8px;padding:10px 12px;font-family:inherit;font-size:15px;font-weight:600;line-height:1.4;border:1.5px solid #231f20;color:#231f20;background:#fff;text-decoration:none;cursor:pointer}.go{background:#231f20;color:#fff}.btn:disabled{opacity:.5}
 .say{border-radius:10px;padding:12px 16px;margin:0 0 20px}.back{margin:0 0 16px}.one{max-width:640px}.pills{margin:12px 0 18px}.c{padding:10px 18px;margin-bottom:16px}.c .btn{margin:12px 0}.one h2{margin-top:28px}
 .l{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:10px 0;border-top:1px solid #e9ebef;overflow-wrap:anywhere}.l:first-child{border:0}.h{display:block}summary{cursor:pointer;font-weight:600;padding:6px 0;color:#231f20}
-.veil{position:fixed;inset:0;background:#15161ab0}.sure{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:#fff;border-radius:16px;padding:26px 24px}.sure .s{font-size:16px;margin:10px 0}.sure .btn{padding:14px;margin-top:10px}
+.veil{position:fixed;inset:0;background:#15161ab0}.sure{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:#fff;border-radius:16px;padding:26px 24px}.sure .s{font-size:16px;margin:10px 0}.sure .btn{padding:14px;margin-top:10px}.sum{display:flex;align-items:center;gap:8px;font-size:24px;font-weight:600;margin:16px 0 8px}.sum input{width:100%;font:inherit;padding:8px 12px;border:1.5px solid #8a8d96;border-radius:8px}.sum input:focus-visible{outline:3px solid #0ba14b;outline-offset:2px}
 .sign{max-width:400px;margin:24px auto;background:#fff;border:1px solid #dcdfe5;border-radius:12px;padding:26px 24px}.sign p{margin-top:16px}.sign label{display:block}.sign input[type=text],.sign input[type=password]{width:100%;font:inherit;padding:10px 12px;border:1px solid #8a8d96;border-radius:8px;margin-top:4px}.sign input[type=submit]{width:100%;font-family:inherit;font-size:16px;font-weight:600;line-height:1.4;padding:12px;border:0;border-radius:8px;background:#231f20;color:#fff;cursor:pointer}
 @media(max-width:860px){.top{padding:12px 16px}main{padding:18px 16px 40px}h2{font-size:20px;margin-bottom:10px}.hd{display:none}.box{background:none;border:0;border-radius:0;overflow:visible}.box.none{background:#fff;border:1px solid #dcdfe5;border-radius:12px}
 .r,.r:first-child{background:#fff;border:1px solid #dcdfe5;border-radius:12px;padding:14px;margin-bottom:10px;gap:8px}.n{grid-template-columns:1fr}.u{grid-template-columns:1fr auto}.u .name{grid-row:1;grid-column:1}.u .m{grid-row:1;grid-column:2}.u b{grid-row:2;grid-column:1/-1;font-weight:400}.u .s{grid-column:1/-1}.u span:last-child{text-align:right}
