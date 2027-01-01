@@ -658,6 +658,6 @@ class SES_RC_Guest {
 		$lines[] = '';
 		$lines[] = 'Guest: ' . $order->get_formatted_billing_full_name() . ', ' . $order->get_billing_phone() . ', ' . $order->get_billing_email();
 		$lines[] = $order->get_edit_order_url();
-		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ) );
+		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ), SES_RC_Requests::reply_to_customer( $order ) );
 	}
 }

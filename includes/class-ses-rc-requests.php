@@ -232,7 +232,13 @@ class SES_RC_Requests {
 		$lines[] = '';
 		$lines[] = $order->get_edit_order_url();
 
-		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ) );
+		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ), self::reply_to_customer( $order ) );
+	}
+
+	/** Team emails about an order: pressing Reply writes to the customer, not back to our own inbox. */
+	public static function reply_to_customer( WC_Order $order ): array {
+		$email = sanitize_email( $order->get_billing_email() );
+		return is_email( $email ) ? array( 'Reply-To: ' . $email ) : array();
 	}
 
 	/* ---------- Order screen box ---------- */
