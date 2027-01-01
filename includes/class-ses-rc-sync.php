@@ -108,6 +108,38 @@ class SES_RC_Sync {
 		return is_array( $status ) ? $status : array();
 	}
 
+	/**
+	 * Progress figures for the admin progress bar.
+	 *
+	 * @return array{state:string,percent:int,done:int,total:int,current:string,elapsed:int,eta:int|null,created:int,updated:int,hidden:int,errors:int}
+	 */
+	public static function progress(): array {
+		$s       = self::status();
+		$state   = (string) ( $s['state'] ?? '' );
+		$total   = (int) ( $s['total'] ?? 0 );
+		$done    = 'done' === $state ? $total : min( (int) ( $s['done'] ?? 0 ), $total );
+		$started = (int) ( $s['started'] ?? 0 );
+		$end     = 'running' === $state ? time() : (int) ( $s['finished'] ?? time() );
+		$elapsed = $started ? max( 0, $end - $started ) : 0;
+		$eta     = null;
+		if ( 'running' === $state && $done > 0 && $total > $done && $elapsed > 0 ) {
+			$eta = (int) round( ( $total - $done ) * ( $elapsed / $done ) );
+		}
+		return array(
+			'state'   => $state,
+			'percent' => $total ? (int) floor( 100 * $done / $total ) : 0,
+			'done'    => $done,
+			'total'   => $total,
+			'current' => (string) ( $s['current'] ?? '' ),
+			'elapsed' => $elapsed,
+			'eta'     => $eta,
+			'created' => (int) ( $s['created'] ?? 0 ),
+			'updated' => (int) ( $s['updated'] ?? 0 ),
+			'hidden'  => (int) ( $s['hidden'] ?? 0 ),
+			'errors'  => count( (array) ( $s['errors'] ?? array() ) ),
+		);
+	}
+
 	private function set_status( array $changes ): void {
 		update_option( self::STATUS_OPTION, array_merge( self::status(), $changes, array( 'touched' => time() ) ), false );
 	}
@@ -156,6 +188,8 @@ class SES_RC_Sync {
 				'errors'   => array(),
 				'total'    => 0,
 				'finished' => null,
+				'done'     => 0,
+				'current'  => 'Getting the item list from Rentman',
 			)
 		);
 
@@ -206,7 +240,11 @@ class SES_RC_Sync {
 		$slice  = array_slice( is_array( $queue ) ? $queue : array(), $offset, self::BATCH_SIZE );
 		$status = self::status();
 
-		foreach ( $slice as $record ) {
+		foreach ( $slice as $i => $record ) {
+			// Save progress before each item, so the progress bar moves item by item.
+			$status['done']    = $offset + $i;
+			$status['current'] = (string) ( $record['name'] ?? '' );
+			$this->set_status( $status );
 			try {
 				$result = $this->upsert( $record );
 				if ( 'created' === $result ) {
@@ -220,6 +258,7 @@ class SES_RC_Sync {
 		}
 
 		$status['errors'] = array_slice( $status['errors'] ?? array(), -50 );
+		$status['done']   = min( $offset + count( $slice ), count( $queue ) );
 		$this->set_status( $status );
 
 		$next = $offset + self::BATCH_SIZE;
@@ -233,6 +272,7 @@ class SES_RC_Sync {
 			array(
 				'state'    => 'done',
 				'finished' => time(),
+				'current'  => '',
 			)
 		);
 	}

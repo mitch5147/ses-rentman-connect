@@ -27,6 +27,69 @@ class SES_RC_Admin {
 		add_action( 'admin_post_ses_rc_preview', array( $this, 'handle_preview' ) );
 		add_action( 'admin_post_ses_rc_save_settings', array( $this, 'handle_settings' ) );
 		add_action( 'admin_post_ses_rc_save_token', array( $this, 'handle_token' ) );
+		add_action( 'wp_ajax_ses_rc_sync_progress', array( $this, 'ajax_progress' ) );
+	}
+
+	/** Progress bar data, polled by the settings page while a sync runs. */
+	public function ajax_progress(): void {
+		if ( ! current_user_can( $this->capability() ) ) {
+			wp_send_json_error( null, 403 );
+		}
+		check_ajax_referer( 'ses_rc_sync_progress' );
+		wp_send_json_success( SES_RC_Sync::progress() );
+	}
+
+	private function progress_bar(): void {
+		$p = SES_RC_Sync::progress();
+		if ( ! in_array( $p['state'], array( 'queued', 'running', 'done' ), true ) ) {
+			return;
+		}
+		?>
+		<div id="ses-rc-progress" style="max-width:700px;margin:12px 0 16px;padding:12px 14px;background:#fff;border:1px solid #dcdcde;border-radius:6px;">
+			<div style="display:flex;justify-content:space-between;font-weight:600;margin-bottom:6px;">
+				<span id="ses-rc-p-label"></span><span id="ses-rc-p-percent"></span>
+			</div>
+			<div style="height:18px;background:#f0f0f1;border-radius:9px;overflow:hidden;">
+				<div id="ses-rc-p-bar" style="height:100%;width:0;background:#0BA14B;transition:width .6s;"></div>
+			</div>
+			<div id="ses-rc-p-info" style="margin-top:8px;color:#50575e;"></div>
+		</div>
+		<script>
+		(function () {
+			var data = <?php echo wp_json_encode( $p ); ?>;
+			var url = <?php echo wp_json_encode( admin_url( 'admin-ajax.php' ) ); ?>;
+			var nonce = <?php echo wp_json_encode( wp_create_nonce( 'ses_rc_sync_progress' ) ); ?>;
+			function t(s) { s = Math.max(0, Math.round(s)); var m = Math.floor(s / 60), h = Math.floor(m / 60); return h ? h + ' h ' + (m % 60) + ' min' : (m ? m + ' min ' + (s % 60) + ' s' : s + ' s'); }
+			function show(d) {
+				var el = function (id) { return document.getElementById(id); };
+				var label = d.state === 'done' ? 'Sync finished' : (d.state === 'queued' ? 'Sync queued, starting soon' : 'Syncing products');
+				el('ses-rc-p-label').textContent = label;
+				el('ses-rc-p-percent').textContent = d.percent + '%';
+				el('ses-rc-p-bar').style.width = d.percent + '%';
+				var info = d.done + ' of ' + d.total + ' items';
+				info += ' · ' + d.created + ' new, ' + d.updated + ' updated, ' + d.hidden + ' set to draft';
+				if (d.errors) { info += ' · ' + d.errors + ' problem(s)'; }
+				info += ' · ' + (d.state === 'done' ? 'took ' : 'running for ') + t(d.elapsed);
+				if (d.state === 'running') {
+					info += d.eta !== null ? ' · about ' + t(d.eta) + ' left' : ' · working out time left';
+					if (d.current) { info += '\nNow: ' + d.current; }
+				}
+				el('ses-rc-p-info').style.whiteSpace = 'pre-line';
+				el('ses-rc-p-info').textContent = info;
+			}
+			show(data);
+			if (data.state === 'done') { return; }
+			var timer = setInterval(function () {
+				var body = new FormData(); body.append('action', 'ses_rc_sync_progress'); body.append('_ajax_nonce', nonce);
+				fetch(url, { method: 'POST', body: body, credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (r) {
+					if (!r || !r.success) { return; }
+					show(r.data);
+					if (r.data.state === 'done' || r.data.state === 'failed') { clearInterval(timer); setTimeout(function () { location.reload(); }, 2500); }
+				}).catch(function () {});
+			}, 5000);
+		})();
+		</script>
+		<?php
 	}
 
 	/** WooCommerce adds manage_woocommerce; before it is installed, fall back to admins. */
@@ -111,6 +174,7 @@ class SES_RC_Admin {
 
 			<h2>3. Product sync</h2>
 			<p>Copies every Rentman item with &ldquo;In webshop&rdquo; = Yes into WooCommerce: name, day rate, descriptions, category (the Rentman folder, nested like in Rentman), featured flag, SEO fields and photo. The first sync only runs when you click Sync now; after that it runs every 6 hours. Products with &ldquo;Keep website content&rdquo; ticked keep their name, category, text and photo and only get the price. Items switched off in Rentman are set to Draft, never deleted. Nothing is written to Rentman.</p>
+			<?php $this->progress_bar(); ?>
 			<?php if ( $status ) : ?>
 				<p>
 					<strong>Last sync:</strong>
