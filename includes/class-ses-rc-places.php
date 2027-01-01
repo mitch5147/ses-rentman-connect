@@ -7,7 +7,9 @@ defined( 'ABSPATH' ) || exit;
 
 class SES_RC_Places {
 
-	const KEY_OPTION = 'ses_rc_geoapify_key';
+	const KEY_OPTION  = 'ses_rc_geoapify_key';
+	const SESSION_PIN = 'ses_venue_pin';
+	const META_PIN    = '_ses_venue_pin';
 
 	public static function key(): string {
 		return (string) get_option( self::KEY_OPTION, '' );
@@ -15,6 +17,120 @@ class SES_RC_Places {
 
 	public function register(): void {
 		add_action( 'admin_post_ses_rc_save_places', array( $this, 'save' ) );
+		add_action( 'woocommerce_init', array( $this, 'accept_pin' ) );
+		add_action( 'woocommerce_store_api_checkout_update_order_meta', array( $this, 'keep_pin' ) );
+		add_action( 'woocommerce_cart_emptied', array( $this, 'forget_pin' ) );
+		if ( '' === self::key() ) {
+			return;
+		}
+		// WooCommerce has suggestions for the billing address built in. It only needs a service.
+		add_filter( 'pre_option_woocommerce_address_autocomplete_enabled', static fn() => 'yes' );
+		add_filter( 'woocommerce_address_providers', array( $this, 'provider' ) );
+		add_action( 'wp_enqueue_scripts', array( $this, 'script' ), 30 );
+	}
+
+	public function provider( $providers ) {
+		$ours = new class() extends WC_Address_Provider {};
+
+		$ours->id            = 'ses-geoapify';
+		$ours->name          = 'Geoapify';
+		$ours->branding_html = 'Powered by&nbsp;<a href="https://www.geoapify.com/" target="_blank" rel="noopener">Geoapify</a>';
+		return array_merge( (array) $providers, array( $ours ) );
+	}
+
+	public function script(): void {
+		if ( ! is_checkout() || is_wc_endpoint_url() ) {
+			return;
+		}
+		$url = plugins_url( 'assets/', SES_RC_DIR . 'ses-rentman-connect.php' );
+		wp_enqueue_script( 'ses-rc-places', $url . 'places.js', array( 'wp-data', 'wc-blocks-checkout', 'wc-address-autocomplete-common' ), SES_RC_VERSION, true );
+		wp_add_inline_script(
+			'ses-rc-places',
+			'window.sesRcPlaces=' . wp_json_encode(
+				array(
+					'key'     => self::key(),
+					'leaflet' => $url . 'leaflet/',
+					'pin'     => WC()->session ? WC()->session->get( self::SESSION_PIN ) : null,
+				)
+			) . ';',
+			'before'
+		);
+		wp_register_style( 'ses-rc-places', false, array(), SES_RC_VERSION ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters
+		wp_enqueue_style( 'ses-rc-places' );
+		wp_add_inline_style(
+			'ses-rc-places',
+			'.ses-venue{position:relative;width:100%;flex:0 0 100%;margin-top:8px}'
+			. '.ses-places{position:absolute;z-index:1100;top:-8px;left:0;right:0;margin:0;padding:0;list-style:none;background:#fff;color:#222;border:1px solid #888;border-radius:4px;box-shadow:0 6px 18px rgba(0,0,0,.18);overflow:hidden}'
+			. '.ses-places[hidden]{display:none}.ses-places li{margin:0;padding:11px 14px;font-size:15px;line-height:1.35;cursor:pointer}'
+			. '.ses-places li:hover,.ses-places li[aria-selected=true]{background:#eef0ff}.ses-places .ses-places-by{cursor:default;background:#fff!important;color:#666;font-size:12px;padding:6px 14px;border-top:1px solid #eee}'
+			. '.ses-pin-open{background:none!important;border:0;padding:4px 0;color:#0300B4!important;font-size:15px;text-decoration:underline;cursor:pointer;box-shadow:none}'
+			. '.ses-pin-open[hidden]{display:none}.ses-pin-note{margin:4px 0 8px;font-size:14px}.ses-map{height:280px;border:1px solid #888;border-radius:4px;z-index:0}'
+		);
+	}
+
+	/** The checkout page sends the pin as soon as it's dropped. */
+	public function accept_pin(): void {
+		if ( ! function_exists( 'woocommerce_store_api_register_update_callback' ) ) {
+			return;
+		}
+		woocommerce_store_api_register_update_callback(
+			array(
+				'namespace' => 'ses-venue-pin',
+				'callback'  => static function ( $data ) {
+					WC()->session->set( self::SESSION_PIN, self::clean_pin( $data ) );
+				},
+			)
+		);
+	}
+
+	private static function clean_pin( $data ): ?array {
+		$lat = $data['lat'] ?? null;
+		$lon = $data['lon'] ?? null;
+		if ( ! is_numeric( $lat ) || ! is_numeric( $lon ) || abs( (float) $lat ) > 90 || abs( (float) $lon ) > 180 ) {
+			return null;
+		}
+		$pin = array( 'lat' => round( (float) $lat, 6 ), 'lon' => round( (float) $lon, 6 ) );
+		foreach ( array( 'number', 'street', 'postcode', 'city' ) as $key ) {
+			$value       = $data[ $key ] ?? '';
+			$pin[ $key ] = is_scalar( $value ) ? substr( sanitize_text_field( (string) $value ), 0, 100 ) : '';
+		}
+		return $pin;
+	}
+
+	/** WooCommerce saves the order right after this. */
+	public function keep_pin( $order ): void {
+		$pin = WC()->session ? WC()->session->get( self::SESSION_PIN ) : null;
+		if ( is_array( $pin ) ) {
+			$order->update_meta_data( self::META_PIN, $pin );
+		} else {
+			$order->delete_meta_data( self::META_PIN );
+		}
+	}
+
+	public function forget_pin(): void {
+		if ( WC()->session ) {
+			WC()->session->set( self::SESSION_PIN, null );
+		}
+	}
+
+	/** Google Maps link to the pin, or ''. */
+	public static function map_link( $order ): string {
+		$pin = $order->get_meta( self::META_PIN );
+		return is_array( $pin ) && isset( $pin['lat'], $pin['lon'] ) ? 'https://www.google.com/maps/search/?api=1&query=' . rawurlencode( $pin['lat'] . ',' . $pin['lon'] ) : '';
+	}
+
+	/** Rentman's address fields: split up when the address came from a suggestion, else everything on the street line. */
+	public static function rentman_address( $order, string $address ): array {
+		$pin = $order->get_meta( self::META_PIN );
+		if ( is_array( $pin ) && '' !== ( $pin['street'] ?? '' ) && '' !== ( $pin['city'] ?? '' ) && str_starts_with( strtolower( $address ), strtolower( trim( $pin['number'] . ' ' . $pin['street'] ) ) ) ) {
+			return array(
+				'location_mailing_street'     => $pin['street'],
+				'location_mailing_number'     => $pin['number'],
+				'location_mailing_postalcode' => $pin['postcode'],
+				'location_mailing_city'       => $pin['city'],
+			);
+		}
+		return array( 'location_mailing_street' => $address );
 	}
 
 	/** One real lookup, so a wrong key shows up when it's pasted and not at someone's checkout. */

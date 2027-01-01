@@ -125,7 +125,7 @@ class SES_RC_Shop {
 		wp_enqueue_style( 'ses-rc-cart' );
 		wp_add_inline_style(
 			'ses-rc-cart',
-			'.ses-gst{display:flex;justify-content:space-between;gap:12px;box-sizing:border-box;width:100%;padding:0 16px!important}.wc-block-cart .ses-gst{padding:0!important}'
+			'.ses-gst{display:flex;justify-content:space-between;gap:12px;box-sizing:border-box;width:100%;padding:0 16px 12px!important}.wc-block-cart .ses-gst{padding:0!important}'
 			. 'input[type=date]{cursor:pointer}'
 			. '.ses-on-request .wc-block-components-product-price,.ses-on-request .wc-block-cart-item__total,.ses-on-request .wc-block-components-order-summary-item__total-price,'
 			. '.wc-block-components-order-summary-item.ses-on-request>.screen-reader-text,'

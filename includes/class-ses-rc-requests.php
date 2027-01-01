@@ -129,6 +129,9 @@ class SES_RC_Requests {
 		if ( '' !== $order->get_customer_note() ) {
 			$remark[] = 'Customer notes: ' . $order->get_customer_note();
 		}
+		if ( '' !== SES_RC_Places::map_link( $order ) ) {
+			$remark[] = 'Map pin: ' . SES_RC_Places::map_link( $order );
+		}
 		$remark[] = 'Website booking: ' . SES_RC_Staff::url( $order );
 
 		$request = array(
@@ -139,7 +142,6 @@ class SES_RC_Requests {
 			'contact_person_email'      => $order->get_billing_email(),
 			'contact_phone'             => $order->get_billing_phone(),
 			'location_name'             => '' !== $hire['name'] ? $hire['name'] : $hire['address'],
-			'location_mailing_street'   => $hire['address'],
 			'usageperiod_start'         => $start->format( DATE_ATOM ),
 			'usageperiod_end'           => $end->format( DATE_ATOM ),
 			'planperiod_start'          => $start->format( DATE_ATOM ),
@@ -149,7 +151,7 @@ class SES_RC_Requests {
 			'linked_contact'            => null,
 			'external_reference'        => (int) $order->get_id(),
 			'price'                     => round( $total, 2 ),
-		);
+		) + SES_RC_Places::rentman_address( $order, $hire['address'] );
 
 		return array(
 			'request' => $request,
@@ -238,6 +240,7 @@ class SES_RC_Requests {
 
 	private function email( WC_Order $order, string $subject ): void {
 		$hire  = SES_RC_Shop::hire_details( $order );
+		$map   = SES_RC_Places::map_link( $order );
 		$lines = array(
 			$subject,
 			'',
@@ -245,7 +248,7 @@ class SES_RC_Requests {
 			'Customer: ' . $order->get_formatted_billing_full_name() . ' ' . $order->get_billing_company(),
 			'Email: ' . $order->get_billing_email() . '   Phone: ' . $order->get_billing_phone(),
 			'Dates: ' . ( $hire['start'] ? $hire['start']->format( 'd/m/Y' ) : '?' ) . ' to ' . ( $hire['end'] ? $hire['end']->format( 'd/m/Y' ) : '?' ),
-			'Venue: ' . $hire['venue'],
+			'Venue: ' . $hire['venue'] . ( '' !== $map ? "\nMap pin: " . $map : '' ),
 			'',
 		);
 		foreach ( $order->get_items() as $item ) {

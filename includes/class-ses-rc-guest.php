@@ -964,7 +964,7 @@ class SES_RC_Guest {
 			$html .= '<p>Total: <strong>' . esc_html( self::money( $order->get_total() ) ) . '</strong>' . ( $gst > 0 ? '<br>GST (10%), included in total: ' . esc_html( self::money( $gst ) ) : '' ) . '</p>';
 		}
 		if ( $hire['start'] && $hire['end'] ) {
-			$html .= '<p>' . esc_html( $hire['start']->format( 'D j M Y' ) . ' to ' . $hire['end']->format( 'D j M Y' ) . ', ' . $hire['venue'] ) . '</p>';
+			$html .= '<p>' . esc_html( $hire['start']->format( 'D j M Y' ) . ' to ' . $hire['end']->format( 'D j M Y' ) . ', ' . $hire['venue'] ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' (<a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '">your map pin</a>)' : '' ) . '</p>';
 		}
 		$mailer = WC()->mailer();
 		$mailer->send( $order->get_billing_email(), $subject . ' (#' . $order->get_order_number() . ')', $mailer->wrap_message( $subject, $html ), "Content-Type: text/html\r\nReply-To: " . SES_RC_Settings::notify_email() . "\r\n" );

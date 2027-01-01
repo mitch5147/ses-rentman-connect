@@ -46,3 +46,5 @@ Install and connect the official WooCommerce Stripe plugin. "Book as a guest" th
 - Every press is written on the booking with the person's name, and asks first, showing the amount.
 - Paste the address of any Rentman job under WooCommerce > Rentman Connect > Settings to turn on the page's Rentman buttons.
 - A booking cancelled in Rentman after the guest paid is listed, but refunding it is done on the WooCommerce order.
+
+Address suggestions and the map pin at checkout come from Geoapify (`assets/places.js`, key in WooCommerce > Rentman Connect; without a key they are off). The pin goes to Rentman as a Google Maps link in the request's remark. The map is Leaflet 1.9.4, in `assets/leaflet`. GST is a display line only (total / 11): prices already include it and WooCommerce tax stays off.
