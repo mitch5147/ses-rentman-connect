@@ -460,7 +460,12 @@ class SES_RC_Sync {
 
 		$category = $this->category_id( $record['folder'] ?? null );
 		if ( $category && ( ! $keep || ! $product->get_category_ids() ) ) {
-			$product->set_category_ids( array( $category ) );
+			// Categories made by hand on the website (no Rentman folder behind them) always stay on the product.
+			$hand = array_filter(
+				$product->get_category_ids(),
+				static fn( $term_id ) => '' === (string) get_term_meta( (int) $term_id, self::TERM_FOLDER, true ) && (int) get_option( 'default_product_cat' ) !== (int) $term_id
+			);
+			$product->set_category_ids( array_values( array_unique( array_merge( array( $category ), array_map( 'intval', $hand ) ) ) ) );
 		}
 
 		$product->update_meta_data( self::META_ID, (string) $rentman_id );
