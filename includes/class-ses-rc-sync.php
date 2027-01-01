@@ -45,6 +45,7 @@ class SES_RC_Sync {
 		'code',
 		'in_shop',
 		'in_archive',
+		'rental_sales',
 		'shop_featured',
 		'shop_description_short',
 		'shop_description_long',
@@ -319,22 +320,24 @@ class SES_RC_Sync {
 	 * @return array|WP_Error Rows: rentman_id, name, code, match (id|sku|name|new), product_id, product_name.
 	 */
 	public function preview() {
-		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop', 'in_archive', 'price', 'folder' ) );
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop', 'in_archive', 'rental_sales', 'price', 'folder' ) );
 		if ( is_wp_error( $records ) ) {
 			return $records;
 		}
 		$folders = $this->load_folders();
 		$rows    = array();
 		foreach ( $records as $record ) {
-			if ( ! self::is_shop_item( $record ) ) {
+			if ( empty( $record['in_shop'] ) || ! empty( $record['in_archive'] ) ) {
 				continue;
 			}
-			if ( $this->in_skipped_folder( $record, $folders ) ) {
+			$sale = self::is_sale_item( $record );
+			if ( $sale || $this->in_skipped_folder( $record, $folders ) ) {
 				$rows[] = array(
 					'rentman_id'   => (int) $record['id'],
 					'name'         => trim( (string) ( $record['name'] ?? '' ) ),
 					'code'         => trim( (string) ( $record['code'] ?? '' ) ),
 					'match'        => 'skip',
+					'reason'       => $sale ? 'Sale item in Rentman' : 'In a "Leave off" folder',
 					'product_id'   => 0,
 					'product_name' => '',
 					'category'     => $this->folder_path( SES_RC_API::ref_id( $record['folder'] ?? null ), $folders ),
@@ -355,6 +358,7 @@ class SES_RC_Sync {
 				'new_price'    => array_key_exists( 'price', $record ) && null !== $record['price'] ? SES_RC_Settings::web_price( $record['price'] ) : '',
 				'web_price'    => $product_id ? (string) get_post_meta( $product_id, '_regular_price', true ) : '',
 				'category'     => $this->folder_path( SES_RC_API::ref_id( $record['folder'] ?? null ), $folders ),
+				'check'        => self::looks_like_sale( $name ),
 			);
 		}
 		update_option(
@@ -370,7 +374,17 @@ class SES_RC_Sync {
 
 	/** "In webshop" = Yes and not archived in Rentman. */
 	public static function is_shop_item( array $record ): bool {
-		return ! empty( $record['in_shop'] ) && empty( $record['in_archive'] );
+		return ! empty( $record['in_shop'] ) && empty( $record['in_archive'] ) && ! self::is_sale_item( $record );
+	}
+
+	/** Rentman "Rental or sale" = Sale. Sale items never go in the hire shop. */
+	public static function is_sale_item( array $record ): bool {
+		return 'sale' === strtolower( trim( (string) ( $record['rental_sales'] ?? '' ) ) );
+	}
+
+	/** Hire items whose name suggests a sale item, for a human to check. */
+	public static function looks_like_sale( string $name ): bool {
+		return (bool) preg_match( '/\bsales?\b|^\s*shop\s*\|/i', $name );
 	}
 
 	private function find_product( int $rentman_id, string $code, string $name, &$how = '' ): int {

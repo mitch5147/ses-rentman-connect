@@ -138,7 +138,15 @@ class SES_RC_Admin {
 			if ( is_array( $preview ) && ! empty( $preview['rows'] ) ) {
 				$counts = array_count_values( array_column( $preview['rows'], 'match' ) );
 				echo '<p><strong>Preview ' . esc_html( wp_date( 'j M Y g:i a', (int) $preview['time'] ) ) . ':</strong> ';
-				echo (int) ( $counts['id'] ?? 0 ) . ' linked, ' . (int) ( $counts['sku'] ?? 0 ) . ' matched by SKU, ' . (int) ( $counts['name'] ?? 0 ) . ' matched by name, ' . (int) ( $counts['new'] ?? 0 ) . ' new, ' . (int) ( $counts['skip'] ?? 0 ) . ' left off (in a &ldquo;Leave off&rdquo; folder).</p>';
+				echo (int) ( $counts['id'] ?? 0 ) . ' linked, ' . (int) ( $counts['sku'] ?? 0 ) . ' matched by SKU, ' . (int) ( $counts['name'] ?? 0 ) . ' matched by name, ' . (int) ( $counts['new'] ?? 0 ) . ' new, ' . (int) ( $counts['skip'] ?? 0 ) . ' left off.</p>';
+				$reasons = array_count_values( array_filter( array_map( static fn( $r ) => $r['reason'] ?? '', $preview['rows'] ) ) );
+				foreach ( $reasons as $why => $n ) {
+					echo '<p>Left off: ' . (int) $n . ' &times; ' . esc_html( $why ) . '.</p>';
+				}
+				$checks = array_filter( $preview['rows'], static fn( $r ) => ! empty( $r['check'] ) );
+				if ( $checks ) {
+					echo '<p style="color:#b26200;"><strong>' . count( $checks ) . ' hire item(s) have &ldquo;sale&rdquo; or &ldquo;Shop |&rdquo; in the name</strong> (marked &ldquo;Check&rdquo; in the list). If any is really for sale, set it to Sale in Rentman or switch off &ldquo;In webshop&rdquo;.</p>';
+				}
 				$changed = 0;
 				foreach ( $preview['rows'] as $row ) {
 					if ( ! empty( $row['product_id'] ) && '' !== (string) ( $row['web_price'] ?? '' ) && '' !== (string) ( $row['new_price'] ?? '' ) && abs( (float) $row['web_price'] - (float) $row['new_price'] ) > 0.009 ) {
@@ -150,7 +158,7 @@ class SES_RC_Admin {
 				}
 				echo '<details><summary>Show list</summary><table class="widefat striped" style="max-width:1200px;"><thead><tr><th>Rentman item</th><th>Code</th><th>Category</th><th>Match</th><th>Website product</th><th>Rentman price (ex GST)</th><th>Website price now</th><th>Website price after sync</th></tr></thead><tbody>';
 				foreach ( $preview['rows'] as $row ) {
-					echo '<tr><td>' . esc_html( $row['name'] ) . ' (#' . (int) $row['rentman_id'] . ')</td><td>' . esc_html( $row['code'] ) . '</td><td>' . esc_html( (string) ( $row['category'] ?? '' ) ) . '</td><td>' . esc_html( 'new' === $row['match'] ? 'New product' : ( 'skip' === $row['match'] ? 'Left off' : 'By ' . $row['match'] ) ) . '</td><td>';
+					echo '<tr><td>' . esc_html( $row['name'] ) . ' (#' . (int) $row['rentman_id'] . ')</td><td>' . esc_html( $row['code'] ) . '</td><td>' . esc_html( (string) ( $row['category'] ?? '' ) ) . '</td><td>' . esc_html( 'new' === $row['match'] ? 'New product' : ( 'skip' === $row['match'] ? 'Left off: ' . ( $row['reason'] ?? '' ) : 'By ' . $row['match'] ) ) . ( ! empty( $row['check'] ) ? ' &ndash; Check: name says sale/Shop' : '' ) . '</td><td>';
 					echo $row['product_id'] ? '<a href="' . esc_url( get_edit_post_link( (int) $row['product_id'] ) ) . '">' . esc_html( $row['product_name'] ) . '</a>' : '&ndash;';
 					$now   = (string) ( $row['web_price'] ?? '' );
 					$after = (string) ( $row['new_price'] ?? '' );
