@@ -42,6 +42,7 @@ class SES_RC_Sync {
 		'name',
 		'code',
 		'in_shop',
+		'in_archive',
 		'shop_featured',
 		'shop_description_short',
 		'shop_description_long',
@@ -144,7 +145,7 @@ class SES_RC_Sync {
 			return;
 		}
 
-		$in_shop = array_values( array_filter( $records, static fn( $r ) => ! empty( $r['in_shop'] ) ) );
+		$in_shop = array_values( array_filter( $records, array( __CLASS__, 'is_shop_item' ) ) );
 
 		if ( $in_shop && ! array_key_exists( 'price', $in_shop[0] ) ) {
 			$this->set_status( array( 'errors' => array( 'Rentman did not send prices: the API token needs the "v1fields:financial_prices" scope. Prices on the website were left unchanged.' ) ) );
@@ -299,13 +300,13 @@ class SES_RC_Sync {
 	 * @return array|WP_Error Rows: rentman_id, name, code, match (id|sku|name|new), product_id, product_name.
 	 */
 	public function preview() {
-		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop' ) );
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'code', 'in_shop', 'in_archive' ) );
 		if ( is_wp_error( $records ) ) {
 			return $records;
 		}
 		$rows = array();
 		foreach ( $records as $record ) {
-			if ( empty( $record['in_shop'] ) ) {
+			if ( ! self::is_shop_item( $record ) ) {
 				continue;
 			}
 			$name       = trim( (string) ( $record['name'] ?? '' ) );
@@ -329,6 +330,11 @@ class SES_RC_Sync {
 			false
 		);
 		return $rows;
+	}
+
+	/** "In webshop" = Yes and not archived in Rentman. */
+	public static function is_shop_item( array $record ): bool {
+		return ! empty( $record['in_shop'] ) && empty( $record['in_archive'] );
 	}
 
 	private function find_product( int $rentman_id, string $code, string $name, &$how = '' ): int {

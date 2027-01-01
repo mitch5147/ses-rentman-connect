@@ -200,7 +200,7 @@ class SES_RC_Admin {
 		$this->guard( 'ses_rc_test_connection' );
 
 		$start   = microtime( true );
-		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'in_shop', 'price' ) );
+		$records = $this->api->get_all( 'equipment', array( 'id', 'name', 'in_shop', 'in_archive', 'price' ) );
 
 		if ( is_wp_error( $records ) ) {
 			$this->finish(
@@ -214,13 +214,14 @@ class SES_RC_Admin {
 			);
 		}
 
-		$in_shop = array_values( array_filter( $records, static fn( $r ) => ! empty( $r['in_shop'] ) ) );
+		$archived = count( array_filter( $records, static fn( $r ) => ! empty( $r['in_shop'] ) && ! empty( $r['in_archive'] ) ) );
+		$in_shop  = array_values( array_filter( $records, array( 'SES_RC_Sync', 'is_shop_item' ) ) );
 		$sample  = array_slice( array_map( static fn( $r ) => (string) ( $r['name'] ?? '' ), $in_shop ), 0, 5 );
 
 		$lines = array(
 			'Connected to Rentman.',
 			sprintf( 'Equipment items in Rentman: %d', count( $records ) ),
-			sprintf( 'Items with "In webshop" = Yes: %d', count( $in_shop ) ),
+			sprintf( 'Items with "In webshop" = Yes: %d (plus %d archived in Rentman, which are left off the website)', count( $in_shop ), $archived ),
 		);
 		if ( $records && ! array_key_exists( 'in_shop', $records[0] ) ) {
 			$lines[] = 'Note: Rentman did not return the "in_shop" field. Please send this message to Claude so the field name can be checked.';
@@ -239,6 +240,9 @@ class SES_RC_Admin {
 			$full = $this->api->get_one( '/equipment/' . (int) $in_shop[0]['id'] );
 			if ( ! is_wp_error( $full ) && $full ) {
 				$lines[] = 'Fields Rentman sends: ' . implode( ', ', array_keys( $full ) );
+				if ( empty( $full['custom'] ) ) {
+					$lines[] = 'Custom fields: none on this item. To choose "show price" or "price on request" from Rentman, add a custom field for it in Rentman; until then set it per product on the website.';
+				}
 				if ( is_array( $full['custom'] ?? null ) && $full['custom'] ) {
 					$custom = array();
 					foreach ( $full['custom'] as $k => $v ) {
