@@ -28,6 +28,7 @@ class SES_RC_Watch {
 	const MAX_PER_RUN     = 20;
 	const WEBHOOK_OPTION  = 'ses_rc_webhook_token'; // Encrypted like the API token.
 	const STATUSES_OPTION = 'ses_rc_statuses';      // array( 'at' => time, 'names' => id => name ).
+	const HOOK_LAST       = 'ses_rc_webhook_last';  // array( 'at' => time, 'ok' => bool, 'type' => itemType, 'event' => eventType ).
 	const LAST_OPTION     = 'ses_rc_watch_last';    // array( 'at' => time, 'checked' => n, 'error' => '' ).
 
 	// Order meta.
@@ -97,13 +98,25 @@ class SES_RC_Watch {
 	}
 
 	public function webhook( WP_REST_Request $request ) {
-		if ( ! self::signature_ok( (string) $request->get_body(), (string) $request->get_header( 'digest' ), self::webhook_token() ) ) {
+		$ok   = self::signature_ok( (string) $request->get_body(), (string) $request->get_header( 'digest' ), self::webhook_token() );
+		$data = json_decode( (string) $request->get_body(), true );
+		// Remember the last call, so the settings page can show the webhook is arriving (and whether it is signed right).
+		update_option(
+			self::HOOK_LAST,
+			array(
+				'at'    => time(),
+				'ok'    => $ok,
+				'type'  => $ok && is_array( $data ) ? sanitize_text_field( (string) ( $data['itemType'] ?? '' ) ) : '',
+				'event' => $ok && is_array( $data ) ? sanitize_text_field( (string) ( $data['eventType'] ?? '' ) ) : '',
+			),
+			false
+		);
+		if ( ! $ok ) {
 			return new WP_REST_Response( array( 'ok' => false ), 401 );
 		}
 		if ( ! self::enabled() ) {
 			return new WP_REST_Response( array( 'ok' => true, 'ignored' => 'off' ), 200 );
 		}
-		$data  = json_decode( (string) $request->get_body(), true );
 		$types = array( 'Project', 'Subproject', 'ProjectRequest', 'ProjectEquipment', 'ProjectEquipmentGroup', 'ProjectCost', 'Status' );
 		if ( is_array( $data ) && in_array( (string) ( $data['itemType'] ?? '' ), $types, true ) && function_exists( 'as_enqueue_async_action' ) ) {
 			// One check covers every open booking, so never queue more than one.

@@ -338,6 +338,17 @@ class SES_RC_Admin {
 							<p>URL to paste in Rentman (Configuration &rarr; Integrations &rarr; Webhooks): <code><?php echo esc_html( SES_RC_Watch::webhook_url() ); ?></code></p>
 							<input name="webhook_token" id="ses_webhook_token" type="password" class="regular-text" value="" autocomplete="off" placeholder="<?php echo '' !== SES_RC_Watch::webhook_token() ? 'Saved (paste a new one to replace)' : 'Paste the token Rentman shows'; ?>">
 							<p class="description">Rentman signs every webhook with this token, so the website ignores anything that didn't come from your Rentman. Stored encrypted and never shown.</p>
+							<?php
+							$hook_last = get_option( SES_RC_Watch::HOOK_LAST );
+							if ( is_array( $hook_last ) && ! empty( $hook_last['at'] ) ) {
+								$when = esc_html( wp_date( 'j M Y g:i:sa', (int) $hook_last['at'] ) );
+								echo $hook_last['ok']
+									? '<p style="color:#0BA14B;"><strong>&#10004; Last webhook from Rentman: ' . $when . '</strong> (' . esc_html( trim( $hook_last['event'] . ' ' . $hook_last['type'] ) ) . '). Working.</p>'
+									: '<p style="color:#b32d2e;"><strong>&#10008; A webhook arrived ' . $when . ' but its signature did not match.</strong> Paste the token from Rentman again and save.</p>';
+							} else {
+								echo '<p class="description"><strong>No webhook received yet.</strong> To test: change anything small in Rentman (e.g. a project or request note), wait a minute, then reload this page.</p>';
+							}
+							?>
 						</td>
 					</tr>
 				</table>
