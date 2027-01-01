@@ -63,6 +63,7 @@ class SES_RC_Guest {
 
 		// Total for the hire dates.
 		add_filter( 'rest_pre_dispatch', array( $this, 'read_dates' ), 10, 3 );
+		add_action( 'woocommerce_init', array( $this, 'accept_dates' ) );
 		add_action( 'woocommerce_before_calculate_totals', array( $this, 'price_for_dates' ), 30 );
 		add_filter( 'woocommerce_get_item_data', array( $this, 'show_days' ), 10, 2 );
 
@@ -185,6 +186,26 @@ class SES_RC_Guest {
 			self::$posted = array( (string) $fields[ SES_RC_Shop::FIELD_START ], (string) $fields[ SES_RC_Shop::FIELD_END ] );
 		}
 		return $result;
+	}
+
+	/**
+	 * The checkout only sends the fields that just changed, so typing one date and then the other never sent both.
+	 * cart.js sends the two together through this.
+	 */
+	public function accept_dates(): void {
+		if ( ! function_exists( 'woocommerce_store_api_register_update_callback' ) ) {
+			return;
+		}
+		woocommerce_store_api_register_update_callback(
+			array(
+				'namespace' => 'ses-rentman-dates',
+				'callback'  => static function ( $data ) {
+					$start = sanitize_text_field( (string) ( $data['start'] ?? '' ) );
+					$end   = sanitize_text_field( (string) ( $data['end'] ?? '' ) );
+					WC()->session->set( self::SESSION_DATES, null !== self::days( $start, $end ) ? array( $start, $end ) : null );
+				},
+			)
+		);
 	}
 
 	/** Days from first to last hire day, both counted. Null when the dates are missing or don't make sense. */
