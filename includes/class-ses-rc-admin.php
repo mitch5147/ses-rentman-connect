@@ -26,6 +26,7 @@ class SES_RC_Admin {
 		add_action( 'admin_post_ses_rc_sync_now', array( $this, 'handle_sync' ) );
 		add_action( 'admin_post_ses_rc_preview', array( $this, 'handle_preview' ) );
 		add_action( 'admin_post_ses_rc_save_settings', array( $this, 'handle_settings' ) );
+		add_action( 'admin_post_ses_rc_save_token', array( $this, 'handle_token' ) );
 	}
 
 	/** WooCommerce adds manage_woocommerce; before it is installed, fall back to admins. */
@@ -76,13 +77,28 @@ class SES_RC_Admin {
 				<div class="notice notice-warning"><p>WooCommerce isn't active. Install and activate it before syncing products.</p></div>
 			<?php endif; ?>
 
-			<h2>1. API token</h2>
-			<?php if ( $has_tok ) : ?>
-				<p><span style="color:#0BA14B;font-weight:600;">&#10003; Token found in wp-config.php.</span> (It is never shown here.)</p>
+			<h2>1. Rentman API token</h2>
+			<?php $source = SES_RC_Token::source(); ?>
+			<?php if ( 'config' === $source ) : ?>
+				<p><span style="color:#0BA14B;font-weight:600;">&#10003; Token set in wp-config.php.</span> It takes priority over this page. Remove it from wp-config.php to manage it here instead.</p>
 			<?php else : ?>
-				<p><span style="color:#b32d2e;font-weight:600;">&#10007; No token found.</span>
-				Add this line to <code>wp-config.php</code>, above &ldquo;That's all, stop editing&rdquo;:</p>
-				<pre style="background:#f6f7f7;padding:8px;display:inline-block;">define( 'SES_RENTMAN_TOKEN', 'paste-token-here' );</pre>
+				<?php if ( 'settings' === $source ) : ?>
+					<p><span style="color:#0BA14B;font-weight:600;">&#10003; Token saved.</span> For security it is never shown again. Paste a new one below to replace it.</p>
+				<?php else : ?>
+					<p><span style="color:#b32d2e;font-weight:600;">&#10007; No token yet.</span> In Rentman, go to Configuration &gt; Integrations &gt; API, create a token with these permissions, then paste it here:
+					Equipment (read), Generic (read), Files (read), Requests (read and write), and Financial prices.</p>
+				<?php endif; ?>
+				<?php if ( ! SES_RC_Token::crypto_ok() ) : ?>
+					<div class="notice notice-error inline"><p>This server's PHP has no sodium encryption, so the token can't be stored here. Add it to wp-config.php instead.</p></div>
+				<?php else : ?>
+					<?php $this->form_start( 'ses_rc_save_token' ); ?>
+						<input type="password" name="ses_rc_token" class="regular-text" autocomplete="new-password" spellcheck="false" placeholder="<?php echo 'settings' === $source ? 'Paste a new token to replace the saved one' : 'Paste your Rentman API token'; ?>" value="">
+						<?php submit_button( 'settings' === $source ? 'Replace token' : 'Save token', 'primary', 'save', false ); ?>
+						<?php if ( 'settings' === $source ) : ?>
+							<?php submit_button( 'Remove token', 'delete', 'remove', false, array( 'onclick' => "return confirm('Remove the Rentman token? The shop stops syncing until a new one is saved.');" ) ); ?>
+						<?php endif; ?>
+					</form>
+				<?php endif; ?>
 			<?php endif; ?>
 
 			<h2>2. Test connection</h2>
@@ -190,7 +206,10 @@ class SES_RC_Admin {
 			$this->finish(
 				array(
 					'ok'    => false,
-					'lines' => array( 'Connection failed.', $records->get_error_message() ),
+					'lines' => array(
+						'Connection failed.',
+						'ses_rc_http_401' === $records->get_error_code() ? 'Rentman did not accept this token. Check it was copied in full, or make a new one.' : ( 'ses_rc_http_403' === $records->get_error_code() ? 'The token has no access to Equipment. Make a new token with Equipment (read) ticked.' : $records->get_error_message() ),
+					),
 				)
 			);
 		}
@@ -230,6 +249,32 @@ class SES_RC_Admin {
 			}
 		}
 
+		// Which Rentman permissions (scopes) this token has, in plain words.
+		$lines[] = 'Access check:';
+		$lines[] = '  Equipment (read): OK';
+		$lines[] = '  Financial prices: ' . ( ( $records && array_key_exists( 'price', $records[0] ) ) ? 'OK' : 'MISSING: prices will not update' );
+		$checks = array(
+			'Generic (read), for categories'  => '/folders?limit=1&fields=id',
+			'Files (read), for photos'        => '/files?limit=1&fields=id',
+			'Requests (read)'                 => '/projectrequests?limit=1&fields=id',
+		);
+		$missing = array();
+		foreach ( $checks as $label => $path ) {
+			$res = $this->api->get( $path );
+			if ( is_wp_error( $res ) && in_array( $res->get_error_code(), array( 'ses_rc_http_401', 'ses_rc_http_403' ), true ) ) {
+				$lines[]   = '  ' . $label . ': MISSING';
+				$missing[] = $label;
+			} elseif ( is_wp_error( $res ) ) {
+				$lines[] = '  ' . $label . ': could not check (' . $res->get_error_message() . ')';
+			} else {
+				$lines[] = '  ' . $label . ': OK';
+			}
+		}
+		$lines[] = '  Requests (write): can\'t be checked without sending a request. Make sure it is ticked on the token.';
+		if ( $missing ) {
+			$lines[] = 'Fix: in Rentman, make a new token with the missing permissions ticked, then paste it in section 1.';
+		}
+
 		$lines[] = sprintf( 'Took %.1f seconds.', microtime( true ) - $start );
 		$this->finish(
 			array(
@@ -265,6 +310,30 @@ class SES_RC_Admin {
 			array(
 				'ok'    => true,
 				'lines' => array( sprintf( 'Preview ready: %d webshop items checked. Nothing was changed. See the list under Product sync.', count( $rows ) ) ),
+			)
+		);
+	}
+
+	public function handle_token(): void {
+		$this->guard( 'ses_rc_save_token' );
+		if ( SES_RC_Token::from_constant() ) {
+			$this->finish( array( 'ok' => false, 'lines' => array( 'The token is set in wp-config.php, so this page cannot change it.' ) ) );
+		}
+		// phpcs:disable WordPress.Security.NonceVerification -- checked in guard().
+		if ( isset( $_POST['remove'] ) ) {
+			SES_RC_Token::remove();
+			$this->finish( array( 'ok' => true, 'lines' => array( 'Token removed. Nothing will sync until a new token is saved.' ) ) );
+		}
+		$token = isset( $_POST['ses_rc_token'] ) ? preg_replace( '/\s+/', '', (string) wp_unslash( $_POST['ses_rc_token'] ) ) : '';
+		// phpcs:enable
+		if ( '' === $token ) {
+			$this->finish( array( 'ok' => false, 'lines' => array( 'Paste the token first.' ) ) );
+		}
+		$ok = SES_RC_Token::save( $token );
+		$this->finish(
+			array(
+				'ok'    => $ok,
+				'lines' => array( $ok ? 'Token saved. Now click Test connection.' : 'The token could not be saved.' ),
 			)
 		);
 	}

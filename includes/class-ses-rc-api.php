@@ -2,7 +2,7 @@
 /**
  * Small client for the Rentman public API.
  *
- * - Token comes only from the SES_RENTMAN_TOKEN constant in wp-config.php.
+ * - Token comes from SES_RC_Token (wp-config.php constant, or the encrypted settings value).
  * - Uses cursor paging (offset paging is being removed by Rentman).
  * - Stays well under Rentman's limits (10 requests/second, 50,000/day).
  */
@@ -21,7 +21,7 @@ class SES_RC_API {
 	 * Is a token configured? Never returns the token itself.
 	 */
 	public function has_token(): bool {
-		return defined( 'SES_RENTMAN_TOKEN' ) && is_string( SES_RENTMAN_TOKEN ) && '' !== trim( SES_RENTMAN_TOKEN );
+		return '' !== SES_RC_Token::get();
 	}
 
 	/**
@@ -60,7 +60,7 @@ class SES_RC_API {
 	 */
 	private function request( string $method, string $path_or_url, ?array $data = null ) {
 		if ( ! $this->has_token() ) {
-			return new WP_Error( 'ses_rc_no_token', 'No Rentman token found. Add SES_RENTMAN_TOKEN to wp-config.php.' );
+			return new WP_Error( 'ses_rc_no_token', 'No Rentman token found. Paste one on WooCommerce > Rentman Connect.' );
 		}
 
 		$url = str_starts_with( $path_or_url, 'http' ) ? $path_or_url : self::BASE_URL . $path_or_url;
@@ -74,7 +74,7 @@ class SES_RC_API {
 			'method'  => $method,
 			'timeout' => 30,
 			'headers' => array(
-				'Authorization' => 'Bearer ' . trim( SES_RENTMAN_TOKEN ),
+				'Authorization' => 'Bearer ' . SES_RC_Token::get(),
 				'Accept'        => 'application/json',
 			),
 		);
