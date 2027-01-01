@@ -297,7 +297,32 @@ class SES_RC_Staff {
 					'done'   => 'Sending to Rentman. Give it a minute.',
 				) : null;
 		}
-		return null;
+		return self::desk_step( $do, $b );
+	}
+
+	/** Things that happen at the desk, which Rentman doesn't tell us and the "My details" page needs. */
+	private static function desk_step( string $do, array $b ): ?array {
+		$order   = $b['order'];
+		$erased  = (bool) $order->get_meta( SES_RC_My_Details::META_ERASED );
+		$flagged = (bool) $order->get_meta( SES_RC_My_Details::META_FLAG );
+		$back    = (bool) $order->get_meta( SES_RC_My_Details::META_BACK );
+		$started = $b['start'] && $b['start'] <= new DateTimeImmutable( 'today', wp_timezone() );
+		$settled = ! $b['open'] && abs( $b['owed'] ) < 0.01;
+		$steps   = array(
+			'idcheck' => ! $b['closed'] && ! $back && ! $order->get_meta( SES_RC_My_Details::META_ID ) ? array( 'Record ID check', 'Did the name and face match?', 'Look at their ID, then hand it back. Don\'t copy it, photograph it or write down its number.', 'ID check recorded.' ) : null,
+			'back'    => ! $b['closed'] && ! $back && $started && $settled ? array( 'Mark gear back and paid', 'Is all of ' . $b['who'] . '\'s gear back and paid for?', 'After this, the customer can delete their details.', 'Marked as back and paid.' ) : null,
+			'flag'    => ! $flagged && ! $erased ? array( 'Mark a dispute or police report', 'Mark a dispute or police report on this booking?', 'The customer can\'t delete their details until someone clears it. They see "we still need to sort something out with you", not the reason.', 'Marked. Their details can\'t be deleted for now.' ) : null,
+			'unflag'  => $flagged ? array( 'Clear the dispute or report', 'Is this all sorted?', 'After this, the customer can delete their details once the gear is back and paid for.', 'Cleared.' ) : null,
+			'forget'  => $b['guest'] && ! $erased && '' === SES_RC_My_Details::wait_reason( $order ) ? array( 'Delete this guest\'s details', 'Delete ' . $b['who'] . '\'s details?', 'Do this only when the guest asks. It covers every guest booking with the same email, and you can\'t undo it. Name, gear and payments stay.', 'Details deleted. Check the team email for what to clear in Rentman.' ) : null,
+		);
+		$step    = $steps[ $do ] ?? null;
+		return $step ? array( 'button' => $step[0], 'ask' => $step[1], 'text' => $step[2], 'sum' => 0.0, 'done' => $step[3] ) : null;
+	}
+
+	/** "Sam, 15 Jan 2027, 9:10am" */
+	private static function stamp( WC_Order $order, string $key ): string {
+		$stamp = $order->get_meta( $key );
+		return is_array( $stamp ) ? $stamp[0] . ', ' . wp_date( 'j M Y, g:ia', (int) $stamp[1] ) : '';
 	}
 
 	private function run( string $do, WC_Order $order ): string {
@@ -319,6 +344,20 @@ class SES_RC_Staff {
 				// "unique": two presses can't queue it twice.
 				as_enqueue_async_action( SES_RC_Requests::HOOK, array( 'order_id' => $order->get_id(), 'attempt' => 1 ), SES_RC_Sync::GROUP, true );
 				return '';
+		}
+		$keys = array( 'idcheck' => SES_RC_My_Details::META_ID, 'back' => SES_RC_My_Details::META_BACK, 'flag' => SES_RC_My_Details::META_FLAG );
+		if ( isset( $keys[ $do ] ) ) {
+			$order->update_meta_data( $keys[ $do ], array( wp_get_current_user()->display_name, time() ) );
+			$order->save();
+			return '';
+		}
+		if ( 'unflag' === $do ) {
+			$order->delete_meta_data( SES_RC_My_Details::META_FLAG );
+			$order->save();
+			return '';
+		}
+		if ( 'forget' === $do ) {
+			return SES_RC_My_Details::delete_guest( $order );
 		}
 		return 'That button doesn\'t exist.';
 	}
@@ -481,6 +520,16 @@ class SES_RC_Staff {
 			. ( '' !== $phone ? '<div class="l"><a href="' . esc_url( 'tel:' . preg_replace( '/[^\d+]/', '', $phone ), array( 'tel' ) ) . '">' . esc_html( $phone ) . '</a></div>' : '' )
 			. ( '' !== $email ? '<div class="l"><a href="' . esc_url( 'mailto:' . $email, array( 'mailto' ) ) . '">' . esc_html( $email ) . '</a></div>' : '' )
 			. ( '' !== $order->get_customer_note() ? '<div class="l"><span>' . nl2br( esc_html( $order->get_customer_note() ) ) . '</span></div>' : '' ) . '</div>';
+
+		$desk = '';
+		foreach ( array( 'ID checked' => SES_RC_My_Details::META_ID, 'Gear back and paid' => SES_RC_My_Details::META_BACK, 'Dispute or police report' => SES_RC_My_Details::META_FLAG ) as $label => $key ) {
+			$stamp = self::stamp( $order, $key );
+			$desk .= '' !== $stamp ? '<div class="l"><span>' . esc_html( $label ) . '</span><span class="s">' . esc_html( $stamp ) . '</span></div>' : '';
+		}
+		foreach ( array( 'idcheck', 'back', 'unflag', 'flag', 'forget' ) as $do ) {
+			$desk .= $this->ask_button( $do, $b, false );
+		}
+		$html .= '' !== $desk ? '<h2>At the desk</h2><div class="c">' . $desk . '</div>' : '';
 
 		$html .= '<h2>What happened</h2><div class="c">';
 		foreach ( wc_get_order_notes( array( 'order_id' => $order->get_id(), 'limit' => 30 ) ) as $note ) {

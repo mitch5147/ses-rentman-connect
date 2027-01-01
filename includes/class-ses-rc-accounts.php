@@ -120,6 +120,9 @@ class SES_RC_Accounts {
 	}
 
 	public function intro(): void {
+		if ( isset( $_GET['ses_deleted'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- only shows a message.
+			echo '<div class="woocommerce-message" role="status">Your details are deleted and your account is closed. We\'ve sent you an email about it.</div>';
+		}
 		$text = self::is_booking() ? 'Create an account to book. Your hire list is saved and you will come straight back to it.' : 'Create an account to book hire gear.';
 		echo '<div class="woocommerce-info">' . esc_html( $text ) . ' Already have one? <a href="#username">Log in</a>.</div>';
 		// New customers first; WooCommerce puts the log-in form first.
@@ -155,13 +158,27 @@ class SES_RC_Accounts {
 		return false;
 	}
 
+	/** Someone who took details off on purpose is only asked again when they book. */
+	public static function asks_for_details( int $user_id ): bool {
+		return self::needs_details( $user_id ) && ( self::is_booking() || ! get_user_meta( $user_id, SES_RC_My_Details::USER_REMOVED, true ) );
+	}
+
 	/** Replaces the account page's content until the details are in. Log out and the other tabs still work. */
 	public function details_form(): void {
 		$user_id = get_current_user_id();
-		if ( is_wc_endpoint_url() || ! self::needs_details( $user_id ) ) {
+		if ( is_wc_endpoint_url() || ! self::asks_for_details( $user_id ) ) {
 			return;
 		}
 		remove_action( 'woocommerce_account_content', 'woocommerce_account_content' );
+		self::print_form( $user_id );
+	}
+
+	/** The same form, opened from "My details". */
+	public static function change_form(): void {
+		self::print_form( get_current_user_id(), true );
+	}
+
+	private static function print_form( int $user_id, bool $change = false ): void {
 		$saved = array();
 		foreach ( array_keys( self::fields() ) as $name ) {
 			$saved[ $name ] = (string) get_user_meta( $user_id, $name, true );
@@ -170,7 +187,9 @@ class SES_RC_Accounts {
 		$saved['billing_first_name'] = $saved['billing_first_name'] ?: $user->first_name;
 		$saved['billing_last_name']  = $saved['billing_last_name'] ?: $user->last_name;
 
-		SES_RC_Account_Home::details_intro( $saved['billing_first_name'], self::is_booking() );
+		if ( ! $change ) {
+			SES_RC_Account_Home::details_intro( $saved['billing_first_name'], self::is_booking() );
+		}
 		echo '<div class="ses-two">';
 		echo '<form method="post" class="woocommerce-form register ses-details">';
 		self::show( array( 'billing_first_name', 'billing_last_name', 'billing_phone' ), $saved );
@@ -192,7 +211,7 @@ class SES_RC_Accounts {
 		echo '<h3>Your address</h3>';
 		self::show( array( 'billing_address_1', 'billing_city', 'billing_state', 'billing_postcode' ), $saved );
 		wp_nonce_field( 'ses_details', 'ses_details_nonce' );
-		echo '<p class="form-row" style="clear:both"><button type="submit" class="woocommerce-button button" name="ses_details" value="1">' . ( self::is_booking() ? 'Save and add my dates' : 'Save and pick my gear' ) . '</button></p></form>';
+		echo '<p class="form-row" style="clear:both"><button type="submit" class="woocommerce-button button" name="ses_details" value="1">' . ( $change ? 'Save' : ( self::is_booking() ? 'Save and add my dates' : 'Save and pick my gear' ) ) . '</button></p></form>';
 		SES_RC_Account_Home::details_aside();
 		echo '</div>';
 	}
@@ -216,6 +235,12 @@ class SES_RC_Accounts {
 		self::fill( $customer );
 		$customer->set_billing_email( '' !== $email ? $email : ( $customer->get_billing_email() ?: $customer->get_email() ) );
 		$customer->save();
+		delete_user_meta( $customer->get_id(), SES_RC_My_Details::USER_REMOVED );
+		if ( is_wc_endpoint_url( SES_RC_My_Details::ENDPOINT ) ) {
+			wc_add_notice( 'Saved.' );
+			wp_safe_redirect( SES_RC_My_Details::url() );
+			exit;
+		}
 		wp_safe_redirect( self::is_booking() ? wc_get_checkout_url() : wc_get_page_permalink( 'myaccount' ) ); // The account home points to the gear.
 		exit;
 	}

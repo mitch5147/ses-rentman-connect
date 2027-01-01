@@ -42,7 +42,7 @@ class SES_RC_Account_Home {
 		add_filter( 'woocommerce_endpoint_orders_title', static fn() => 'My bookings' );
 		add_filter( 'woocommerce_endpoint_view-order_title', static fn() => 'Your booking' );
 		add_filter( 'woocommerce_endpoint_edit-address_title', static fn() => 'Address' );
-		add_filter( 'woocommerce_endpoint_edit-account_title', static fn() => 'Name and password' );
+		add_filter( 'woocommerce_endpoint_edit-account_title', static fn() => 'Email and password' );
 		add_action( 'woocommerce_account_content', array( $this, 'heading' ), 1 );
 		add_filter( 'woocommerce_account_orders_columns', array( $this, 'booking_columns' ) );
 		add_action( 'woocommerce_my_account_my_orders_column_ses-hire', static fn( $order ) => print( esc_html( self::hire_dates( $order ) ?: 'Not set' ) ) );
@@ -53,7 +53,7 @@ class SES_RC_Account_Home {
 	}
 
 	private static function on_details_page(): bool {
-		return is_user_logged_in() && is_account_page() && ! is_wc_endpoint_url() && SES_RC_Accounts::needs_details( get_current_user_id() );
+		return is_user_logged_in() && is_account_page() && ! is_wc_endpoint_url() && SES_RC_Accounts::asks_for_details( get_current_user_id() );
 	}
 
 	public function body_class( $classes ) {
@@ -67,12 +67,13 @@ class SES_RC_Account_Home {
 	}
 
 	public function tabs( $items ) {
-		unset( $items['downloads'], $items['payment-methods'] );
+		unset( $items['downloads'], $items['payment-methods'], $items['edit-address'] );
+		$at    = (int) array_search( 'orders', array_keys( $items ), true ) + 1;
+		$items = array_slice( $items, 0, $at, true ) + array( SES_RC_My_Details::ENDPOINT => 'My details' ) + array_slice( $items, $at, null, true );
 		$names = array(
 			'dashboard'       => 'Home',
 			'orders'          => 'My bookings',
-			'edit-address'    => 'Address',
-			'edit-account'    => 'Name and password',
+			'edit-account'    => 'Password',
 			'customer-logout' => 'Log out',
 		);
 		foreach ( $names as $key => $name ) {
@@ -284,13 +285,13 @@ class SES_RC_Account_Home {
 		foreach ( array_filter( array_map( 'trim', $rows ) ) as $label => $value ) {
 			echo '<div><dt>' . esc_html( $label ) . '</dt><dd>' . esc_html( $value ) . '</dd></div>';
 		}
-		echo '</dl><p><a href="' . esc_url( wc_get_account_endpoint_url( 'edit-address/billing' ) ) . '">Change my details</a></p></div>';
+		echo '</dl><p><a href="' . esc_url( SES_RC_My_Details::url() ) . '">Change, keep or delete my details</a></p></div>';
 		echo '<div class="ses-help"><h2>Not sure what you need?</h2><p>Tell us about your event and we\'ll suggest the right gear.</p>';
 		self::phone_line( '' );
 		echo '</div></section>';
 	}
 
-	private static function phone_line( string $lead ): void {
+	public static function phone_line( string $lead ): void {
 		echo '<p class="ses-phone">' . esc_html( $lead ? $lead . ' ' : '' ) . 'Call <a href="tel:+61285932889">(02) 8593 2889</a> or email <a href="mailto:sales@sydneyeventservices.com.au">sales@sydneyeventservices.com.au</a></p>';
 	}
 

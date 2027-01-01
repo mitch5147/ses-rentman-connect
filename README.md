@@ -38,6 +38,16 @@ Install and connect the official WooCommerce Stripe plugin. "Book as a guest" th
 - With "Follow Rentman jobs" on (off by default), Confirmed in Rentman does the same as Confirm, and Cancelled the same as Decline. Each happens once. If the price doesn't match or the charge fails, nothing is charged and the team is emailed.
 - If the job's price changes after the guest has paid, the order shows one button: "Send pay link for the extra" or "Refund the difference". Nothing is charged or refunded until it is pressed. Use that button, not WooCommerce's own Refund, for these changes, because the order total has already dropped.
 
+## Customers' own details
+
+My account > My details lets customers see, change, remove, keep or delete what the website has saved.
+
+- Deleting waits while a booking is open, money is owed, or staff have marked a dispute or police report. Nothing tells the website that gear is back, so staff press "Mark gear back and paid" on the staff page.
+- It closes the account and clears contact details, event addresses, notes and the saved Rentman request from their bookings. Name, business, ABN, gear, dates, payments and the agreed hire terms stay, because companies must keep those records for 7 years. Nothing deletes them automatically after that.
+- Rentman and Stripe keep their own copies. The team gets an email saying what to clear in Rentman. If that email can't be sent, nothing is deleted.
+- Guests ask by email, and staff press "Delete this guest's details" on a finished booking.
+- "Record ID check" saves only who checked and when.
+
 ## Staff bookings page
 
 `/staff-bookings/` lists website bookings for the team: what needs doing first, then what hires are coming up. Staff confirm, price and change jobs in Rentman; the page adds only what Rentman can't do (pay link, refund of a difference, send again), plus Confirm and Decline for when Rentman can't be used.

@@ -969,6 +969,7 @@ class SES_RC_Guest {
 		if ( '' !== SES_RC_Terms::agreed( $order ) && SES_RC_Terms::page() ) {
 			$html .= '<p><a href="' . esc_url( get_permalink( SES_RC_Terms::page() ) ) . '">The hire terms you agreed to</a></p>';
 		}
+		$html  .= '<p style="font-size:13px;color:#5f595d">Want your details deleted after your hire? Email <a href="' . esc_url( 'mailto:' . SES_RC_Settings::notify_email() ) . '">' . esc_html( SES_RC_Settings::notify_email() ) . '</a>.</p>';
 		$mailer = WC()->mailer();
 		$mailer->send( $order->get_billing_email(), $subject . ' (#' . $order->get_order_number() . ')', $mailer->wrap_message( $subject, $html ), "Content-Type: text/html\r\nReply-To: " . SES_RC_Settings::notify_email() . "\r\n" );
 	}
