@@ -152,7 +152,7 @@
 				className: '',
 				iconSize: [ 36, 48 ],
 				iconAnchor: [ 18, 46 ],
-				html: '<svg width="36" height="48" viewBox="0 0 36 48"><path d="M18 46C18 46 34 28 34 17A16 16 0 1 0 2 17C2 28 18 46 18 46Z" fill="#0300B4" stroke="#fff" stroke-width="2"/><circle cx="18" cy="17" r="6" fill="#fff"/></svg>',
+				html: '<svg width="36" height="48" viewBox="0 0 36 48"><path d="M18 46C18 46 34 28 34 17A16 16 0 1 0 2 17C2 28 18 46 18 46Z" fill="#E60979" stroke="#fff" stroke-width="2"/><circle cx="18" cy="17" r="6" fill="#fff"/></svg>',
 			} );
 			marker = L.marker( [ lat, lon ], { icon, draggable: true, autoPan: true, title: 'Event location' } ).addTo( map );
 			marker.on( 'dragend', () => dropped( marker.getLatLng() ) );
