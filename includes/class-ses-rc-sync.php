@@ -21,7 +21,10 @@ class SES_RC_Sync {
 	const HOOK_START     = 'ses_rc_sync_start';
 	const HOOK_BATCH     = 'ses_rc_sync_batch';
 	const GROUP          = 'ses-rentman-connect';
-	const BATCH_SIZE     = 20;
+	const BATCH_SIZE     = 20;               // Kept for reference; batches are now limited by time.
+	const TIME_BUDGET    = 15;               // Seconds of work per batch, well inside PHP and Action Scheduler limits.
+	const IMAGE_TIMEOUT  = 15;               // Seconds to wait for one photo download before skipping it.
+	const STALL_AFTER    = 6 * MINUTE_IN_SECONDS; // Quiet this long while "running" = the batch was killed; resume.
 	const INTERVAL       = 6 * HOUR_IN_SECONDS;
 	const QUEUE_OPTION   = 'ses_rc_sync_queue';
 	const STATUS_OPTION  = 'ses_rc_sync_status';
@@ -60,6 +63,9 @@ class SES_RC_Sync {
 
 	private SES_RC_API $api;
 
+	/** @var string[] Problems with the current item (e.g. a photo that did not download). */
+	private $notes = array();
+
 	public function __construct( SES_RC_API $api ) {
 		$this->api = $api;
 	}
@@ -68,6 +74,7 @@ class SES_RC_Sync {
 		add_action( self::HOOK_START, array( $this, 'start' ) );
 		add_action( self::HOOK_BATCH, array( $this, 'batch' ), 10, 2 );
 		add_action( 'init', array( $this, 'ensure_schedule' ) );
+		add_action( 'init', array( $this, 'resume_if_stalled' ), 20 );
 	}
 
 	public function ensure_schedule(): void {
@@ -255,19 +262,46 @@ class SES_RC_Sync {
 	public function batch( $offset = 0, $run = '' ): void {
 		$offset = (int) $offset;
 		// Only the newest run's batch chain may work; an older chain stops here, so counts never mix.
-		$current_run = (string) ( self::status()['run'] ?? '' );
+		$status      = self::status();
+		$current_run = (string) ( $status['run'] ?? '' );
 		if ( '' !== $current_run && (string) $run !== $current_run ) {
 			return;
 		}
-		$queue  = get_option( self::QUEUE_OPTION, array() );
-		$slice  = array_slice( is_array( $queue ) ? $queue : array(), $offset, self::BATCH_SIZE );
-		$status = self::status();
+		if ( 'running' !== ( $status['state'] ?? '' ) ) {
+			return;
+		}
+		$queue = get_option( self::QUEUE_OPTION, array() );
+		$queue = is_array( $queue ) ? array_values( $queue ) : array();
+		$total = count( $queue );
+		$began = microtime( true );
+		$i     = $offset;
 
-		foreach ( $slice as $i => $record ) {
-			// Save progress before each item, so the progress bar moves item by item.
-			$status['done']    = $offset + $i;
-			$status['current'] = (string) ( $record['name'] ?? '' );
+		while ( $i < $total ) {
+			// Stop well inside the server's time limit and hand the rest to a fresh batch.
+			if ( $i > $offset && ( microtime( true ) - $began ) > self::TIME_BUDGET ) {
+				break;
+			}
+			$record = $queue[ $i ];
+			$label  = sprintf( '%s (Rentman id %d)', $record['name'] ?? '?', (int) ( $record['id'] ?? 0 ) );
+
+			// If the server killed a batch in the middle of this item twice, skip it so one item can't block the run.
+			$tries = ( (int) ( $status['working_on'] ?? -1 ) === $i ) ? (int) ( $status['working_tries'] ?? 0 ) + 1 : 1;
+			if ( $tries > 2 ) {
+				$status['errors'][]      = $label . ': skipped, the server stopped twice while syncing it. It is tried again on the next sync.';
+				$status['working_on']    = -1;
+				$status['working_tries'] = 0;
+				++$i;
+				$status['done'] = $i;
+				$this->set_status( $status );
+				continue;
+			}
+			$status['working_on']    = $i;
+			$status['working_tries'] = $tries;
+			$status['done']          = $i;
+			$status['current']       = (string) ( $record['name'] ?? '' );
 			$this->set_status( $status );
+
+			$this->notes = array();
 			try {
 				$result = $this->upsert( $record );
 				if ( 'created' === $result ) {
@@ -276,17 +310,21 @@ class SES_RC_Sync {
 					++$status['updated'];
 				}
 			} catch ( Throwable $e ) {
-				$status['errors'][] = sprintf( '%s (Rentman id %d): %s', $record['name'] ?? '?', (int) ( $record['id'] ?? 0 ), $e->getMessage() );
+				$status['errors'][] = $label . ': ' . $e->getMessage();
 			}
+			foreach ( $this->notes as $note ) {
+				$status['errors'][] = $label . ': ' . $note;
+			}
+			++$i;
+			$status['errors']        = array_slice( $status['errors'] ?? array(), -50 );
+			$status['done']          = $i;
+			$status['working_on']    = -1;
+			$status['working_tries'] = 0;
+			$this->set_status( $status ); // Saved after every item: a killed batch resumes from here.
 		}
 
-		$status['errors'] = array_slice( $status['errors'] ?? array(), -50 );
-		$status['done']   = min( $offset + count( $slice ), count( $queue ) );
-		$this->set_status( $status );
-
-		$next = $offset + self::BATCH_SIZE;
-		if ( $next < count( $queue ) ) {
-			as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => $next, 'run' => $run ), self::GROUP );
+		if ( $i < $total ) {
+			as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => $i, 'run' => $run ), self::GROUP );
 			return;
 		}
 
@@ -296,8 +334,28 @@ class SES_RC_Sync {
 				'state'    => 'done',
 				'finished' => time(),
 				'current'  => '',
+				'done'     => $total,
 			)
 		);
+	}
+
+	/**
+	 * If a batch was killed by the server (time limit, memory), nothing queues the next one.
+	 * Checked on page loads and background runs: after a few quiet minutes, carry on from the last finished item.
+	 */
+	public function resume_if_stalled(): void {
+		$s = self::status();
+		if ( 'running' !== ( $s['state'] ?? '' ) || ( time() - (int) ( $s['touched'] ?? 0 ) ) < self::STALL_AFTER ) {
+			return;
+		}
+		if ( ! function_exists( 'as_has_scheduled_action' ) || ! get_option( self::QUEUE_OPTION ) ) {
+			return;
+		}
+		if ( as_has_scheduled_action( self::HOOK_BATCH, null, self::GROUP ) ) {
+			return; // A batch is already waiting or working.
+		}
+		$this->set_status( array( 'resumed' => (int) ( $s['resumed'] ?? 0 ) + 1 ) ); // Also refreshes "touched", so this queues once.
+		as_enqueue_async_action( self::HOOK_BATCH, array( 'offset' => (int) ( $s['done'] ?? 0 ), 'run' => (string) ( $s['run'] ?? '' ) ), self::GROUP );
 	}
 
 	/**
@@ -633,6 +691,7 @@ class SES_RC_Sync {
 
 		$file = $this->api->get_one( '/files/' . $file_id );
 		if ( is_wp_error( $file ) || empty( $file['url'] ) ) {
+			$this->notes[] = 'photo not found in Rentman; tried again next sync.';
 			return;
 		}
 
@@ -640,8 +699,9 @@ class SES_RC_Sync {
 		require_once ABSPATH . 'wp-admin/includes/file.php';
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 
-		$tmp = download_url( (string) $file['url'], 60 );
+		$tmp = download_url( (string) $file['url'], self::IMAGE_TIMEOUT );
 		if ( is_wp_error( $tmp ) ) {
+			$this->notes[] = 'photo skipped (' . $tmp->get_error_message() . '); tried again next sync.';
 			return;
 		}
 
@@ -657,6 +717,7 @@ class SES_RC_Sync {
 
 		if ( is_wp_error( $attach ) ) {
 			wp_delete_file( $tmp );
+			$this->notes[] = 'photo could not be saved (' . $attach->get_error_message() . '); tried again next sync.';
 			return;
 		}
 
