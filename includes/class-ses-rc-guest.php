@@ -83,6 +83,8 @@ class SES_RC_Guest {
 		}
 		add_filter( 'woocommerce_email_enabled_cancelled_order', array( $this, 'mute_shop_email' ), 20, 2 ); // We email the team ourselves.
 
+		add_filter( 'woocommerce_email_enabled_new_order', array( $this, 'mute_extra_email' ), 20, 2 );
+
 		// Life of a booking.
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'mark_order' ), 5 );
 		add_action( 'wc_gateway_stripe_process_payment_charge', array( $this, 'card_held' ), 10, 2 );
@@ -133,7 +135,7 @@ class SES_RC_Guest {
 			return;
 		}
 		echo '<div class="ses-guest-box" style="display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;border:1px solid #d9dde3;border-radius:8px;padding:20px 24px;margin:0 0 32px">'
-			. '<div style="flex:1 1 280px"><strong style="font-size:1.15em">No account? Book as a guest</strong><br>Pay by card. We only hold the amount on your card, and charge it once we confirm your gear.</div>'
+			. '<div style="flex:1 1 280px"><strong style="font-size:1.15em">No account? Book as a guest</strong><br>Pay by card, Apple Pay or Google Pay. We only hold the amount on your card, and charge it once we confirm your gear.</div>'
 			. '<a class="button wp-element-button" href="' . esc_url( add_query_arg( 'ses_guest', '1', wc_get_checkout_url() ) ) . '">Book as a guest</a></div>';
 	}
 
@@ -285,22 +287,22 @@ class SES_RC_Guest {
 	}
 
 	/** The page behind an emailed pay link. Only confirmed orders can be paid there. */
-	private static function is_pay_page(): bool {
+	public static function is_pay_page(): bool {
 		$uri = (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only matched.
 		return 1 === preg_match( '~/order-pay/\d+|[?&]order-pay=\d+|/wc/store(/v1)?/checkout/\d+~', $uri );
 	}
 
 	/**
 	 * Hold at checkout, charge straight away from a pay link, whatever is ticked in Stripe's settings.
-	 * Wallet buttons are off because they skip the hire dates.
+	 * Apple Pay and Google Pay: see SES_RC_Wallets.
 	 */
 	public function stripe_settings( $settings ) {
 		if ( is_array( $settings ) ) {
 			$settings['capture']                    = self::is_pay_page() ? 'yes' : 'no';
-			$settings['express_checkout']           = 'no';
 			$settings['payment_request']            = 'no';
 			$settings['optimized_checkout_element'] = 'no';
 			$settings['saved_cards']                = 'no';
+			$settings                               = SES_RC_Wallets::settings( $settings );
 		}
 		return $settings;
 	}
@@ -313,7 +315,14 @@ class SES_RC_Guest {
 	/** With nothing to pay at checkout WooCommerce marks the order paid; a guest's price request has to wait for us. */
 	public function wait_for_price( $status, $order_id, $order = null ) {
 		$order = $order ? $order : wc_get_order( $order_id );
-		return self::is_guest_order( $order ) && ! self::pay_ready( $order ) && self::has_request_item( $order ) ? 'on-hold' : $status;
+		if ( ! self::is_guest_order( $order ) || $order->get_meta( self::META_EXTRA_FOR ) ) {
+			return $status;
+		}
+		if ( ! self::pay_ready( $order ) && self::has_request_item( $order ) ) {
+			return 'on-hold';
+		}
+		// Lines that only exist in Rentman have no product, and WooCommerce calls such an order finished once paid.
+		return 'completed' === $status ? 'processing' : $status;
 	}
 
 	/** WooCommerce cancels unpaid orders after an hour; a guest with a pay link needs longer. */
@@ -358,6 +367,10 @@ class SES_RC_Guest {
 	}
 
 	/* ---------- Life of a booking ---------- */
+
+	public function mute_extra_email( $enabled, $order ) {
+		return $order instanceof WC_Order && $order->get_meta( self::META_EXTRA_FOR ) ? false : $enabled;
+	}
 
 	public function mark_order( $order ): void {
 		if ( self::is_guest() && ! $order->get_customer_id() ) {

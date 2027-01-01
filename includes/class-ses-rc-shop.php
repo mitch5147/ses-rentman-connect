@@ -134,7 +134,7 @@ class SES_RC_Shop {
 	public function validate_block_dates( WP_Error $errors, $fields ): void {
 		$start = self::parse_date( (string) ( $fields[ self::FIELD_START ] ?? '' ) );
 		$end   = self::parse_date( (string) ( $fields[ self::FIELD_END ] ?? '' ) );
-		if ( $start && $start < new DateTimeImmutable( 'today', wp_timezone() ) ) {
+		if ( $start && $start < new DateTimeImmutable( 'today', wp_timezone() ) && ! SES_RC_Guest::is_pay_page() ) {
 			$errors->add( 'ses_past_date', 'The hire start date has already passed.' );
 		}
 		if ( $start && $end && $end < $start ) {
