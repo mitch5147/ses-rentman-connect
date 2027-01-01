@@ -22,6 +22,12 @@ class SES_RC_Settings {
 		'add_gst'       => 1,
 		// Rentman folders whose items are left off the website (comma separated names, any level), e.g. goods for sale.
 		'skip_folders'  => 'Shop',
+		// Follow each booking's Rentman job: confirm, update and cancel the website order from Rentman.
+		'watch_rentman'    => 0,
+		// Rentman status names (comma separated) that mean confirmed, past confirmed, and cancelled.
+		'confirm_statuses' => 'Confirmed',
+		'later_statuses'   => 'In progress, Execution done, Complete',
+		'cancel_statuses'  => 'Cancelled',
 	);
 
 	public static function all(): array {
@@ -41,8 +47,19 @@ class SES_RC_Settings {
 			'notify_email'  => sanitize_email( (string) ( $input['notify_email'] ?? '' ) ),
 			'add_gst'       => empty( $input['add_gst'] ) ? 0 : 1,
 			'skip_folders'  => implode( ', ', array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input['skip_folders'] ?? '' ) ) ) ) ) ),
+			'watch_rentman' => empty( $input['watch_rentman'] ) ? 0 : 1,
 		);
+		foreach ( array( 'confirm_statuses', 'later_statuses', 'cancel_statuses' ) as $key ) {
+			$list          = array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input[ $key ] ?? '' ) ) ) ) );
+			$clean[ $key ] = $list ? implode( ', ', $list ) : self::DEFAULTS[ $key ];
+		}
 		update_option( self::OPTION, $clean, false );
+
+		// Rentman's webhook token: stored encrypted, never shown. Blank keeps the saved one.
+		$hook = trim( (string) ( $input['webhook_token'] ?? '' ) );
+		if ( '' !== $hook && SES_RC_Token::crypto_ok() ) {
+			update_option( 'ses_rc_webhook_token', SES_RC_Token::encrypt( $hook ), false );
+		}
 	}
 
 	public static function notify_email(): string {
