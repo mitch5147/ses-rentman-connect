@@ -134,7 +134,7 @@ class SES_RC_My_Details {
 		$order->set_customer_ip_address( '' );
 		$order->set_customer_user_agent( '' );
 		$order->set_customer_id( 0 );
-		foreach ( array( '_ses_venue', '_ses_venue_address', '_wc_other/' . SES_RC_Shop::FIELD_VENUE, '_wc_other/' . SES_RC_Shop::FIELD_ADDRESS, SES_RC_Places::META_PIN, SES_RC_Requests::META_PAYLOAD, '_billing_address_index', '_shipping_address_index', '_wc_order_attribution_user_agent' ) as $key ) {
+		foreach ( array( '_ses_venue', '_ses_venue_address', '_wc_other/' . SES_RC_Shop::FIELD_VENUE, '_wc_other/' . SES_RC_Shop::FIELD_ADDRESS, '_wc_other/' . SES_RC_Delivery::FIELD_NAME, '_wc_other/' . SES_RC_Delivery::FIELD_PHONE, SES_RC_Places::META_PIN, SES_RC_Requests::META_PAYLOAD, '_billing_address_index', '_shipping_address_index', '_wc_order_attribution_user_agent' ) as $key ) {
 			$order->delete_meta_data( $key );
 		}
 		$order->update_meta_data( self::META_ERASED, time() );

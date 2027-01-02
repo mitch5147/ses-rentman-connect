@@ -30,7 +30,7 @@ class SES_RC_Email {
 		. '.m-next{margin:0 0 18px!important;padding:14px 16px!important}'
 		. '.m-button{margin:6px 0 22px!important}.m-button td{background-color:#0BA14B!important}.m-button a{padding:12px 30px!important;font-size:18px!important;line-height:24px!important;color:#ffffff!important}'
 		. '.m-job{margin:0 0 18px!important}.m-job td{padding-top:10px!important;padding-bottom:10px!important;font-size:15px!important;line-height:20px!important}'
-		. '.m-steps{margin:22px 0 26px!important}.m-cell{padding-top:16px!important;padding-bottom:16px!important}.m-item{padding-top:12px!important;padding-bottom:12px!important}.m-photo{width:64px!important}.m-item img{width:64px!important;height:64px!important}.m-pin{display:block!important}.m-dot{display:none!important}.m-sums{padding:14px 18px!important}'
+		. '.m-steps{margin:22px 0 26px!important}.m-cell{padding-top:16px!important;padding-bottom:16px!important}.m-line{font-size:16px!important;line-height:24px!important}.m-item{padding-top:12px!important;padding-bottom:12px!important}.m-photo{width:64px!important}.m-item img{width:64px!important;height:64px!important}.m-sums{padding:14px 18px!important}'
 		. '.m-small{margin:14px 0 0!important}.m-foot{padding:22px 28px!important;background-color:#231F20!important}.m-foot .m-dim{color:#cfcacc!important}'
 		. '}';
 
@@ -260,11 +260,27 @@ class SES_RC_Email {
 			$day  = static fn( string $label, $date ): string => '<td width="50%" valign="top" class="m-cell" style="padding:5px 18px"><div style="' . $tag . '">' . $label . '</div><div style="font-size:18px;line-height:24px;font-weight:bold;color:' . self::INK . '">' . esc_html( $date->format( 'D j M Y' ) ) . '</div></td>';
 			$html .= '<tr><td style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' . $day( 'Hire starts', $hire['start'] ) . $day( 'Hire ends (' . $days . ( 1 === $days ? ' day)' : ' days)' ), $hire['end'] ) . '</tr></table></td></tr>';
 		}
+		$cells = array();
+		$cell  = static fn( string $label, string $text ): string => '<div style="' . $tag . '">' . $label . '</div><div class="m-line" style="font-size:14px;line-height:18px;color:' . self::INK . '">' . $text . '</div>';
 		if ( '' !== $hire['venue'] ) {
-			$where = esc_html( $hire['address'] );
-			$html .= '<tr><td class="m-cell" style="' . $line . 'padding:5px 18px"><div style="' . $tag . '">Event address</div><div style="font-size:16px;line-height:21px;color:' . self::INK . '">'
-				. ( '' !== $hire['name'] ? '<strong>' . esc_html( $hire['name'] ) . '</strong>' . ( '' !== $where ? '<br>' : '' ) : '' ) . $where
-				. ( '' !== $map ? '<span class="m-dot"> &middot; </span><a class="m-pin" href="' . esc_url( $map ) . '" style="font-size:15px;color:' . self::PINK . '">See the pin on the map</a>' : '' ) . '</div></td></tr>';
+			$where   = esc_html( $hire['address'] );
+			$cells[] = $cell(
+				'Event address',
+				( '' !== $hire['name'] ? '<strong>' . esc_html( $hire['name'] ) . '</strong>' . ( '' !== $where ? '<br>' : '' ) : '' ) . $where
+				. ( '' !== $map ? '<br><a href="' . esc_url( $map ) . '" style="color:' . self::PINK . '">See the pin on the map</a>' : '' )
+			);
+		}
+		$choice = SES_RC_Delivery::choice( $order );
+		if ( '' !== $choice ) {
+			list( $name, $phone ) = SES_RC_Delivery::contact( $order );
+			$cells[] = $cell(
+				'Pickup or delivery',
+				'<strong>' . esc_html( $choice ) . '</strong>' . ( SES_RC_Delivery::unpriced( $order ) ? '<br>Price to be confirmed' : '' )
+				. ( '' !== $name ? '<br>On the day: ' . esc_html( $name ) . ', ' . esc_html( $phone ) : '' )
+			);
+		}
+		if ( $cells ) {
+			$html .= '<tr><td style="' . $line . 'padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td width="50%" valign="top" class="m-cell" style="padding:5px 18px">' . implode( '</td><td width="50%" valign="top" class="m-cell" style="padding:5px 18px">', $cells ) . '</td></tr></table></td></tr>';
 		}
 
 		$rows   = '';

@@ -38,6 +38,12 @@ The page after booking (`includes/class-ses-rc-thanks.php`) shows the steps, wha
 
 WooCommerce's own "Direct bank transfer" is switched on and worded by this plugin, so leave its settings alone.
 
+## Pickup or delivery
+
+Checkout asks everyone for pickup or delivery and a preferred time, and for a contact on the day if that's someone else (`includes/class-ses-rc-delivery.php`). Choosing delivery shows that it costs extra and isn't in the total yet. The answers go on the order, the page after booking, both emails, the staff page and Rentman's remark.
+
+Add the delivery price under Transport in the Rentman project. The website reads the project's total, transport included, and adds GST. If that is more than the card hold, the customer gets a pay link with transport on its own line instead of a charge. A bank transfer has no such stop, so staff are asked to tell those customers the price first.
+
 ## Guest booking with a card hold
 
 Install and connect the official WooCommerce Stripe plugin. "Book as a guest" then appears at the sign-up step; it stays hidden while Stripe is off. No Stripe settings need changing: this plugin makes checkout hold the card (never charge it), and offers cards only.

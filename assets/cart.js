@@ -52,6 +52,18 @@
 		} );
 	}
 
+	// Delivery as its own line, apart from the gear.
+	const DeliveryLine = () => {
+		const how = wp.data.useSelect( ( select ) => ( select( wc.wcBlocksData.checkoutStore ).getAdditionalFields?.() || {} )[ 'ses/delivery' ], [] );
+		return how === 'delivery' ? el( 'div', { className: 'ses-gst ses-delivery-line' }, el( 'span', null, 'Delivery, not in the total' ), el( 'span', null, 'We\'ll confirm' ) ) : null;
+	};
+	if ( wc.wcBlocksData.checkoutStore && wc.blocksCheckout.ExperimentalOrderMeta ) {
+		wp.plugins.registerPlugin( 'ses-delivery', {
+			render: () => el( wc.blocksCheckout.ExperimentalOrderMeta, null, el( DeliveryLine ) ),
+			scope: 'woocommerce-checkout',
+		} );
+	}
+
 	// A click anywhere in a date box opens the calendar, and the end date can't be before the start.
 	const dateBox = ( target ) => ( target?.matches?.( '.wc-block-checkout input[type="date"]' ) ? target : null );
 	document.addEventListener( 'click', ( event ) => {
@@ -136,8 +148,26 @@
 			row.after( Object.assign( document.createElement( 'a' ), { className: 'ses-terms-link', href: window.sesRcCart.terms, target: '_blank', rel: 'noopener', textContent: 'Read the hire terms (opens in a new tab)' } ) );
 		}
 	};
+	// Delivery costs extra, and people have to know that before they book.
+	const addDeliveryNote = () => {
+		const box = document.querySelector( '.wc-block-checkout select[id$="ses-delivery"]' )?.closest( '.wc-blocks-components-select, .wc-block-components-select-input' );
+		if ( ! box ) {
+			return;
+		}
+		let note = document.querySelector( '.ses-delivery-note' );
+		if ( ! note ) {
+			note = Object.assign( document.createElement( 'div' ), { className: 'ses-delivery-note' } );
+			note.setAttribute( 'role', 'status' );
+			note.append( Object.assign( document.createElement( 'strong' ), { textContent: 'Delivery costs extra.' } ), ' It can add a lot to a small order, and it isn\'t in the total yet. We\'ll confirm the delivery price with you before you pay for it.' );
+		}
+		if ( box.nextElementSibling !== note ) {
+			box.after( note );
+		}
+		note.hidden = 'delivery' !== ( wp.data.select( checkoutStore ).getAdditionalFields() || {} )[ 'ses/delivery' ];
+	};
 	const addClear = () => {
 		addTermsLink();
+		addDeliveryNote();
 		Object.entries( clearable ).forEach( ( [ name, label ] ) => {
 			const input = document.querySelector( '.wc-block-checkout input[id$="ses-' + name + '"]' );
 			const row = input?.closest( '.wc-block-components-text-input' );

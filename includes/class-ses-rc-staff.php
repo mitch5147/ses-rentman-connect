@@ -611,13 +611,23 @@ class SES_RC_Staff {
 		$this->show( 'Bookings', $html );
 	}
 
+	/** Pickup or delivery, when, and who to call on the day. */
+	private static function delivery( WC_Order $order ): string {
+		if ( '' === SES_RC_Delivery::how( $order ) ) {
+			return '';
+		}
+		list( $name, $phone ) = SES_RC_Delivery::contact( $order );
+		return '<p class="s"><b>' . esc_html( SES_RC_Delivery::choice( $order ) ) . '</b>'
+			. ( '' !== $name ? ' · On the day: ' . esc_html( $name ) . ' <a href="' . esc_url( 'tel:' . preg_replace( '/[^\d+]/', '', $phone ), array( 'tel' ) ) . '">' . esc_html( $phone ) . '</a>' : '' ) . '</p>';
+	}
+
 	private function show_booking( WC_Order $order, string $ask ): void {
 		if ( SES_RC_Job_Info::stale( $order ) ) {
 			$this->job_info->refresh( $order );
 		}
 		$b    = self::look( $order );
 		$html = '<p class="back"><a href="' . esc_url( self::url() ) . '">All bookings</a></p><div class="one"><h1>' . esc_html( $b['who'] ) . '</h1><p class="s">'
-			. esc_html( implode( ', ', array_filter( array( self::dates( $b ), $b['venue'] ) ) ) ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' · <a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '" target="_blank" rel="noopener">Open map pin</a>' : '' ) . '</p><p class="pills">' . self::pill( $b['booking'] ) . ' ' . self::pill( $b['payment'] ) . '</p>';
+			. esc_html( implode( ', ', array_filter( array( self::dates( $b ), $b['venue'] ) ) ) ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' · <a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '" target="_blank" rel="noopener">Open map pin</a>' : '' ) . '</p>' . self::delivery( $order ) . '<p class="pills">' . self::pill( $b['booking'] ) . ' ' . self::pill( $b['payment'] ) . '</p>';
 		if ( $b['todo'] && 'New booking' !== $b['todo']['label'] ) {
 			$html .= '<p class="say ' . esc_attr( $b['todo']['colour'] ) . '"><b>' . esc_html( $b['todo']['label'] ) . '.</b> ' . esc_html( $b['todo']['text'] ) . '</p>';
 		}

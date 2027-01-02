@@ -527,13 +527,13 @@ class SES_RC_Guest {
 	public function tell_account( $order_id, $order ): void {
 		$mails = array(
 			'on-hold'    => array( 'received', 'We have your hire request', array( 'Thanks for booking with us. We\'re checking your gear is free on your dates.', 'There\'s nothing to pay right now. We\'ll email you when it\'s confirmed.' ) ),
-			'processing' => array( 'booked', 'Your hire is booked', array( 'Good news, your gear is confirmed for your dates.', 'We\'ll be in touch about pick-up or delivery.' ) ),
+			'processing' => array( 'booked', 'Your hire is booked', array( 'Good news, your gear is confirmed for your dates.', SES_RC_Delivery::event_line( $order ) ) ),
 			'cancelled'  => array( 'cancelled', 'Your booking is cancelled', array( 'We\'ve cancelled your booking.', 'Reply to this email if you have a question, or if you\'d like other dates or different gear.' ) ),
 		);
 		if ( self::pays_by_bank( $order ) ) {
 			$mails['on-hold'][2][1]    = 'You chose bank transfer, so there\'s nothing to pay right now. Once we confirm your gear, we\'ll email you an invoice with our bank details.';
 			$mails['processing'][2][1] = 'We\'ll email you an invoice with our bank details. Please pay it by the date on the invoice.';
-			$mails['processing'][2][2] = 'We\'ll be in touch about pick-up or delivery.';
+			$mails['processing'][2][2] = SES_RC_Delivery::event_line( $order );
 		}
 		$mail  = self::is_account_hire( $order ) ? ( $mails[ $order->get_status() ] ?? null ) : null;
 		if ( ! $mail || $order->get_meta( '_ses_told_' . $mail[0] ) ) {
@@ -628,7 +628,7 @@ class SES_RC_Guest {
 			$this->mail_team( $main, 'Customer has paid the extra', array( 'Paid: ' . $paid ) );
 			return;
 		}
-		$this->mail_guest( $order, 'Your hire is booked', array( sprintf( 'Your gear is confirmed and we\'ve charged %s to your card.', self::money( $order->get_total() ) ), 'We\'ll be in touch about pick-up or delivery.' ), 'booked' );
+		$this->mail_guest( $order, 'Your hire is booked', array( sprintf( 'Your gear is confirmed and we\'ve charged %s to your card.', self::money( $order->get_total() ) ), SES_RC_Delivery::event_line( $order ) ), 'booked' );
 		if ( self::pay_ready( $order ) ) {
 			$this->mail_team( $order, 'Customer has paid', array( 'The customer used the payment link. Paid: ' . self::money( $order->get_total() ) ) );
 		}
@@ -1249,6 +1249,9 @@ class SES_RC_Guest {
 		}
 		$held = (float) $order->get_meta( self::META_HOLD_SUM );
 		$end  = (int) $order->get_meta( self::META_HOLD_END );
+		if ( $held > 0 && $end > time() && abs( $held - $total ) < 0.01 ) {
+			return array( 'Total, held until ' . self::when( $end ) => $total );
+		}
 		return $held > 0 && $end > time() ? array( 'Total' => $total, 'Held on their card until ' . self::when( $end ) => $held ) : array( 'Total, not paid yet' => $total );
 	}
 
@@ -1285,6 +1288,9 @@ class SES_RC_Guest {
 			$sums = array( 'Refunded' => self::cancel_refund( $order ) );
 		}
 
+		if ( 'received' === $stage && SES_RC_Delivery::unpriced( $order ) ) {
+			$lines[] = 'You asked for delivery, which costs extra. We\'ll confirm the price with you first.' . ( (float) $order->get_meta( self::META_HOLD_SUM ) > 0 ? ' If it makes your total higher than the amount held, we\'ll send you a link to pay instead.' : '' );
+		}
 		$html = SES_RC_Email::text( $order->get_billing_first_name(), $lines );
 		if ( '' !== $pay_url ) {
 			$html .= SES_RC_Email::button( $pay_url, 'Pay now' );

@@ -76,7 +76,7 @@ class SES_RC_Requests {
 		$lines  = array();
 		$total  = 0.0; // Ex GST: Rentman's "Proposed price" on the request.
 		$days   = (int) $start->diff( $end )->days + 1;
-		$remark = array( 'Website hire request #' . $order->get_order_number() );
+		$remark = array_merge( array( 'Website hire request #' . $order->get_order_number() ), SES_RC_Delivery::remark( $order ) );
 
 		foreach ( $order->get_items() as $item ) {
 			/** @var WC_Order_Item_Product $item */
@@ -253,6 +253,11 @@ class SES_RC_Requests {
 			$lines[] = $auto
 				? 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. The website then charges the Rentman total to the card, or emails a pay link if it\'s more than the amount held. If you can\'t do the job, set it to Cancelled.'
 				: 'NEXT STEP: check availability and price in Rentman, then open the booking and press Confirm or Decline. If the price changed, edit it on the order first.';
+		}
+		if ( 'delivery' === SES_RC_Delivery::how( $order ) ) {
+			$add = $auto ? 'under Transport in the Rentman project before you set it to Confirmed.' : 'to the booking before you confirm.';
+			// A card booking gets a pay link when delivery makes it dearer. A bank transfer has nothing to stop it.
+			$lines[0] .= ' They want delivery. ' . ( SES_RC_Guest::pays_by_card( $order ) ? 'Add the price ' . $add : 'Tell them the price and get their OK, then add it ' . $add );
 		}
 		SES_RC_Email::team( $subject, $lines, $order );
 	}

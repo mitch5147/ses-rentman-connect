@@ -48,15 +48,18 @@ class SES_RC_Thanks {
 		$name  = $order->get_billing_first_name();
 		$hi    = '' !== $name ? 'Thanks, ' . $name . '. ' : 'Thank you. ';
 		$total = self::money( $order->get_total() );
-		$event = array( 'Your event' => 'We\'ll be in touch about pick-up or delivery.' );
+		$event = array( 'Your event' => SES_RC_Delivery::event_line( $order ) );
+		$truck = SES_RC_Delivery::unpriced( $order );
 		$check = array( 'We check your gear' => 'We make sure it\'s free on your dates.' );
 		switch ( $stage ) {
 			case 'held':
-				return array( 1, $hi . 'We have your booking.', self::money( $order->get_meta( SES_RC_Guest::META_HOLD_SUM ) ) . ' is held on your card. It has not been charged.', $check + array( 'We email you to confirm' => 'That\'s when we charge your card. If we can\'t do your dates, we release the hold and you pay nothing.' ) + $event );
+				return array( 1, $hi . 'We have your booking.', self::money( $order->get_meta( SES_RC_Guest::META_HOLD_SUM ) ) . ' is held on your card. It has not been charged.', $check + ( $truck
+					? array( 'We email you the delivery price' => 'Delivery isn\'t in the amount held. If it makes your total higher, we send a link to pay and nothing is charged before that. If we can\'t do your dates, you pay nothing.' )
+					: array( 'We email you to confirm' => 'That\'s when we charge your card. If we can\'t do your dates, we release the hold and you pay nothing.' ) ) + $event );
 			case 'bank':
-				return array( 1, $hi . 'We have your booking.', 'You chose bank transfer, so there\'s nothing to pay right now.', $check + array( 'We email you to confirm' => 'Then we email you an invoice with our bank details. Please pay it by the date on the invoice.' ) + $event );
+				return array( 1, $hi . 'We have your booking.', 'You chose bank transfer, so there\'s nothing to pay right now.', $check + array( 'We email you to confirm' => ( $truck ? 'We tell you the delivery price first. ' : '' ) . 'Then we email you an invoice with our bank details. Please pay it by the date on the invoice.' ) + $event );
 			case 'request':
-				return array( 1, $hi . 'We have your request.', 'There\'s nothing to pay yet.', array( 'We check your gear and price' => 'We make sure it\'s free on your dates and work out the price.', 'We email you the price' => 'The email has a link to pay. Paying locks in your booking.' ) + $event );
+				return array( 1, $hi . 'We have your request.', 'There\'s nothing to pay yet.', array( 'We check your gear and price' => 'We make sure it\'s free on your dates and work out the price.', ( $truck ? 'We email you the price, with delivery' : 'We email you the price' ) => 'The email has a link to pay. Paying locks in your booking.' ) + $event );
 			case 'check':
 				return array( 1, $hi . 'We have your booking.', 'There\'s nothing to pay right now.', $check + array( 'We email you to confirm' => 'If we can\'t do your dates, we\'ll tell you then.' ) + $event );
 			case 'wait':
@@ -133,6 +136,12 @@ class SES_RC_Thanks {
 		if ( '' !== $hire['venue'] ) {
 			echo '<p class="ses-where"><span>Event address</span>' . ( '' !== $hire['name'] ? '<strong>' . esc_html( $hire['name'] ) . '</strong><br>' : '' ) . esc_html( $hire['address'] )
 				. ( '' !== $map ? '<br><a href="' . esc_url( $map ) . '" target="_blank" rel="noopener">See the pin on the map</a>' : '' ) . '</p>';
+		}
+		if ( '' !== SES_RC_Delivery::choice( $order ) ) {
+			list( $name, $phone ) = SES_RC_Delivery::contact( $order );
+			echo '<p class="ses-where"><span>Pickup or delivery</span><strong>' . esc_html( SES_RC_Delivery::choice( $order ) ) . '</strong>'
+				. ( SES_RC_Delivery::unpriced( $order ) ? '<br>Delivery price: to be confirmed' : '' )
+				. ( '' !== $name ? '<br>On the day: ' . esc_html( $name . ', ' . $phone ) : '' ) . '</p>';
 		}
 		echo '<ul>';
 		foreach ( $order->get_items() as $item ) {
