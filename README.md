@@ -88,3 +88,19 @@ My account > My details lets customers see, change, remove, keep or delete what 
 Address suggestions and the map pin at checkout come from Geoapify (`assets/places.js`, key in WooCommerce > Rentman Connect; without a key they are off). The pin goes to Rentman as a Google Maps link in the request's remark. The map is Leaflet 1.9.4, in `assets/leaflet`. GST is a display line only (total / 11): prices already include it and WooCommerce tax stays off.
 
 Customer emails (`includes/class-ses-rc-email.php`) have our logo, colours and company footer, and replace WooCommerce's own email header and footer. Booking emails show a booking summary. Account customers get the same booking emails as guests, with bank transfer wording when they chose that.
+
+## Visitor numbers (Google Analytics)
+
+Paste the measurement ID (G-...) in WooCommerce > Rentman Connect > Google Analytics. Counting only happens on sydneyeventservices.com.au, so the test site never adds to the real numbers; there, `window.sesStats.sent` in the browser console shows what would have been counted.
+
+| Event | When |
+| --- | --- |
+| `search_no_results` | a search found nothing (Google counts searches itself as `view_search_results`) |
+| `view_item`, `add_to_cart`, `view_cart` | gear page, added, cart opened |
+| `begin_checkout` | went to book: the sign-in page, or the form if they were already in |
+| `sign_up`, `booking_form_guest`, `booking_form_account` | got past the sign-in page |
+| `add_shipping_info`, `add_payment_info` | dates and delivery filled in, then the book button accepted |
+| `purchase` | booking sent. It may still change or be cancelled, so the value isn't income |
+| `generate_lead`, `phone_click`, `email_click` | contact form sent, phone number or email tapped |
+
+No names, emails, phone numbers, addresses or order keys are sent. Google's script can read form fields by itself, so on pages with a form it runs in an empty frame (`assets/stats.html`). Signed-in staff aren't counted, nor is a device that has opened `/?ses-stats=off`.

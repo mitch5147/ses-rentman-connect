@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       SES Rentman Connect
  * Description:       Connects the Sydney Event Services shop to Rentman: product sync into WooCommerce and hire requests into Rentman (test mode by default).
- * Version:           0.29.2
+ * Version:           0.30.0
  * Requires at least: 6.4
  * Requires PHP:      8.0
  * Author:            Sydney Event Services
@@ -19,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SES_RC_VERSION', '0.29.2' );
+define( 'SES_RC_VERSION', '0.30.0' );
 define( 'SES_RC_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once SES_RC_DIR . 'includes/class-ses-rc-settings.php';
@@ -45,6 +45,7 @@ require_once SES_RC_DIR . 'includes/class-ses-rc-watch.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-job-info.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-invoice-check.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-staff.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-stats.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-admin.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-updater.php';
 
@@ -94,6 +95,7 @@ add_action(
 			( new SES_RC_Delivery() )->register();
 			( new SES_RC_Terms() )->register();
 			( new SES_RC_Watch( $api ) )->register();
+			( new SES_RC_Stats() )->register();
 		}
 
 		if ( is_admin() ) {

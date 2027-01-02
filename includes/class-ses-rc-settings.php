@@ -28,6 +28,8 @@ class SES_RC_Settings {
 		'delivery_km'        => 4,       // How far from the warehouse Local goes, in a straight line.
 		'delivery_cbd_codes' => '2000',  // Postcodes that count as Sydney CBD.
 		'delivery_max'       => 500,     // Gear dearer than this for one day may need a van or truck, so no price is shown.
+		// Google Analytics measurement ID (G-...). Empty = no visitor numbers.
+		'ga_id'         => '',
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
 		'add_gst'       => 1,
 		// Rentman folders whose items are left off the website (comma separated names, any level), e.g. goods for sale.
@@ -59,6 +61,7 @@ class SES_RC_Settings {
 			'bank_from'     => isset( $input['bank_from'] ) ? max( 0, (int) preg_replace( '/[^0-9]/', '', explode( '.', (string) $input['bank_from'] )[0] ) ) : (int) self::get( 'bank_from' ),
 			'add_gst'       => empty( $input['add_gst'] ) ? 0 : 1,
 			'skip_folders'  => implode( ', ', array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input['skip_folders'] ?? '' ) ) ) ) ) ),
+			'ga_id'         => isset( $input['ga_id'] ) ? SES_RC_Stats::clean_id( (string) $input['ga_id'] ) : self::get( 'ga_id' ),
 			'watch_rentman' => empty( $input['watch_rentman'] ) ? 0 : 1,
 		);
 		foreach ( array( 'confirm_statuses', 'later_statuses', 'cancel_statuses' ) as $key ) {

@@ -317,6 +317,13 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="ses_ga_id">Google Analytics</label></th>
+						<td>
+							<input name="ga_id" id="ses_ga_id" type="text" class="regular-text" value="<?php echo esc_attr( $settings['ga_id'] ); ?>" placeholder="G-XXXXXXXXXX">
+							<p class="description"><?php echo '' === SES_RC_Stats::id() ? 'Off: no ID saved.' : ( SES_RC_Stats::counts_here() ? '<strong style="color:#0BA14B;">On:</strong> visits are being counted.' : 'Ready. Nothing is counted on this address. It starts by itself on ' . esc_html( SES_RC_Stats::HOST ) . '.' ); ?> Staff who are signed in aren't counted. To leave out another phone or computer, open <code><?php echo esc_html( home_url( '/?ses-stats=off' ) ); ?></code> on it once.</p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row">Send requests to Rentman</th>
 						<td>
 							<label><input name="live_requests" type="checkbox" value="1" <?php checked( 1, (int) $settings['live_requests'] ); ?>>
