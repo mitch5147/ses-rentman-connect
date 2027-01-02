@@ -97,7 +97,8 @@
 		gtag( 'js', new Date() );
 		gtag( 'config', page.id, { ...about, allow_google_signals: false, allow_ad_personalization_signals: false } );
 		if ( sealed ) {
-			const frame = Object.assign( document.createElement( 'iframe' ), { hidden: true, title: 'Visitor count', referrerPolicy: 'no-referrer' } );
+			const frame = Object.assign( document.createElement( 'iframe' ), { title: 'Visitor count', tabIndex: -1, referrerPolicy: 'no-referrer' } );
+			frame.style.cssText = 'position:absolute;left:0;top:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none'; // Not hidden: an empty or hidden page counts as read to the end.
 			frame.setAttribute( 'aria-hidden', 'true' );
 			frame.addEventListener( 'load', () => start( frame.contentWindow ), { once: true } );
 			frame.src = page.frame;
