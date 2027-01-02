@@ -138,10 +138,25 @@ RewriteEngine On
 RewriteRule \.(?:php\d?|phtml|pht|phps|phar|s?html?|cgi|pl|py|sh|htaccess)(?:\.|/|$) - [F,NC,L]
 RewriteRule !\.(?:jpe?g|png|gif|webp|pdf)$ - [F,NC,L]
 </IfModule>
+<FilesMatch "(?i)\.(?:php\d?|phtml|pht|phps|phar|s?html?|cgi|pl|py|sh)(?:\.|$)">
+<IfModule mod_authz_core.c>
+Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+Order allow,deny
+Deny from all
+</IfModule>
+</FilesMatch>
 <IfModule !mod_rewrite.c>
 Require all denied
 </IfModule>
 RULES;
+
+	/** Two files to test the folder with on any server: 0000/check.gif opens (also from wp-content/uploads), 0000/check.php is refused. */
+	const FILES_CHECK = array(
+		'0000/check.gif' => "GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x01D\x00;",
+		'0000/check.php' => "<?php echo 'NOT LOCKED';\n",
+	);
 
 	public function register(): void {
 		add_action( 'init', array( $this, 'make_files_folder' ) );
@@ -205,13 +220,20 @@ RULES;
 
 	/** Makes the folder with its lock in place, so the lock is there before any file is. */
 	public function make_files_folder(): void {
-		$dir = ABSPATH . self::FILES_DIR;
-		if ( is_file( $dir . '/.htaccess' ) || get_transient( 'ses_rc_old_files_tried' ) ) {
+		$dir  = ABSPATH . self::FILES_DIR;
+		$made = md5( self::FILES_RULES . implode( '', self::FILES_CHECK ) );
+		if ( get_option( 'ses_rc_old_files' ) === $made && is_file( $dir . '/.htaccess' ) || get_transient( 'ses_rc_old_files_tried' ) === $made ) {
 			return;
 		}
-		set_transient( 'ses_rc_old_files_tried', 1, HOUR_IN_SECONDS ); // A folder that can't be written isn't tried on every page.
-		if ( wp_mkdir_p( $dir ) ) {
-			file_put_contents( $dir . '/.htaccess', self::FILES_RULES . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
+		set_transient( 'ses_rc_old_files_tried', $made, HOUR_IN_SECONDS ); // A folder that can't be written isn't tried on every page.
+		// phpcs:disable WordPress.WP.AlternativeFunctions
+		if ( ! wp_mkdir_p( $dir . '/0000' ) || ! file_put_contents( $dir . '/.htaccess', self::FILES_RULES . "\n" ) ) {
+			return;
 		}
+		foreach ( self::FILES_CHECK as $name => $content ) {
+			file_put_contents( $dir . '/' . $name, $content );
+		}
+		// phpcs:enable
+		update_option( 'ses_rc_old_files', $made );
 	}
 }
