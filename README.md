@@ -71,6 +71,8 @@ Install and connect the official WooCommerce Stripe plugin. "Book as a guest" th
 - The total is the day rate times Rentman's factor for the number of hire days, or times the number of days where Rentman has no factor.
 - On the order, Confirm charges the card and Decline releases it. A hold lasts about 7 days; the "Request emails to" address gets a reminder 2 days and 1 day before it runs out.
 - If there is no usable hold (ran out, total went up, or a "Price on request" item), Confirm emails the guest a link to pay instead.
+- For a typed card, the website asks Stripe for the bank's own check (3D Secure); the bank decides whether the buyer needs a code. Cards that don't support it still go through.
+- One person (by connection, account or email) gets 6 tries an hour and 15 a day that reach payment, and 10 an hour on pay links (`includes/class-ses-rc-guard.php`). Staff have no limit.
 - Cart and checkout totals follow the hire dates for guests and signed-in customers. Gear priced on request shows "Price: On request" instead of $0.00.
 - Apple Pay and Google Pay show at checkout and on pay links when the visitor's device has them set up. At checkout they wait until the details and hire dates are filled in. They need the site's address registered in Stripe (the Stripe plugin tries this by itself when an admin opens the dashboard); the live address needs it again at launch.
 - With "Follow Rentman jobs" on (off by default), Confirmed in Rentman does the same as Confirm, and Cancelled the same as Decline. Each happens once. If the price doesn't match or the charge fails, nothing is charged and the team is emailed.
@@ -84,13 +86,15 @@ My account > My details lets customers see, change, remove, keep or delete what 
 - It closes the account and clears contact details, event addresses, notes and the saved Rentman request from their bookings. Name, business, ABN, gear, dates, payments and the agreed hire terms stay, because companies must keep those records for 7 years. Nothing deletes them automatically after that: accounts does it by hand, once the account manager approves.
 - Rentman and Stripe keep their own copies. The "Accounts emails to" address in the plugin's settings gets an email to clear the customer in Rentman once their account manager approves. If that email can't be sent, nothing is deleted.
 - Guests ask by email, and staff press "Delete this guest's details" on a finished booking.
-- "Record ID check" saves only who checked and when.
+- "Record ID check" saves only who checked and when. "Mark money received" saves who, when and the booking's total.
 
 ## Staff bookings page
 
 `/staff-bookings/` lists website bookings for the team: what needs doing first, then what hires are coming up. Staff confirm, price and change jobs in Rentman; the page adds only what Rentman can't do (pay link, refund of a difference, send again), plus Confirm and Decline for when Rentman can't be used.
 
 - Add people under Users > Add New with the role "Booking staff". They see this page and nothing else in WordPress. Administrators and shop managers can use it too.
+- Each booking says "Don't hand over the gear yet" with the reasons, until it is confirmed, paid for and the ID check is recorded. It also goes to the top of the list: unpaid bookings from the day before the hire, a missing ID check on the day.
+- The website can't see the bank account, so staff press "Mark money received" for bank transfers. If the booking's total goes up after that, it asks for the rest.
 - Every press is written on the booking with the person's name, and asks first, showing the amount.
 - Paste the address of any Rentman job under WooCommerce > Rentman Connect > Settings to turn on the page's Rentman buttons.
 - Each booking shows its website number, Rentman project number and name, and invoice numbers, read from Rentman at most every 10 minutes. This works with "Follow Rentman jobs" off, once the booking is linked to a project.

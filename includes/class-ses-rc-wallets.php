@@ -88,12 +88,12 @@ class SES_RC_Wallets {
 
 	/** Runs before WooCommerce checks the request, so the typed details get the same checks as any other booking. */
 	public function use_typed_details( $result, $server, $request ) {
-		if ( preg_match( '~^/wc/store(?:/v1)?/checkout/(\d+)$~', $request->get_route(), $m ) ) {
+		if ( preg_match( '~^/wc/store(?:/v1)?/checkout/(\d+)/?$~i', $request->get_route(), $m ) ) {
 			self::use_booking_details( (int) $m[1], $request );
 			return $result;
 		}
 		$extra = $request['extensions'][ self::KEY ] ?? null;
-		if ( ! is_array( $extra ) || ! preg_match( '~^/wc/store(/v1)?/checkout$~', $request->get_route() ) ) {
+		if ( ! is_array( $extra ) || ! SES_RC_Guest::places_booking( $request->get_route() ) ) {
 			return $result;
 		}
 		foreach ( array( 'billing_address', 'shipping_address' ) as $key ) {

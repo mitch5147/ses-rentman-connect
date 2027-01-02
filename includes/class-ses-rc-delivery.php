@@ -145,7 +145,7 @@ class SES_RC_Delivery {
 
 	public function read_answers( $result, $server, $request ) {
 		$fields = $request['additional_fields'] ?? null;
-		if ( is_array( $fields ) && isset( $fields[ self::FIELD_HOW ] ) && preg_match( '~^/wc/store(/v1)?/checkout$~', $request->get_route() ) ) {
+		if ( is_array( $fields ) && isset( $fields[ self::FIELD_HOW ] ) && SES_RC_Guest::places_booking( $request->get_route() ) ) {
 			self::$posted = self::clean( array( 'how' => $fields[ self::FIELD_HOW ], 'where' => $fields[ self::FIELD_WHERE ] ?? '' ) );
 		}
 		return $result;
