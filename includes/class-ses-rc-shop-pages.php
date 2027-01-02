@@ -56,7 +56,12 @@ class SES_RC_Shop_Pages {
 		foreach ( $steps as $step ) {
 			echo '<li>' . esc_html( $step ) . '</li>';
 		}
-		echo '</ol>Not sure it suits your event? Call <a href="tel:+61285932889">(02)&nbsp;8593&nbsp;2889</a>.</div>';
+		$answers = get_page_by_path( 'hire-questions' );
+		echo '</ol>';
+		if ( $answers && 'publish' === $answers->post_status ) {
+			echo '<a href="' . esc_url( get_permalink( $answers ) ) . '">Prices, delivery and cancelling: your questions answered</a><br>';
+		}
+		echo 'Not sure it suits your event? Call <a href="tel:+61285932889">(02)&nbsp;8593&nbsp;2889</a>.</div>';
 	}
 
 	/** Two lines of an item's short description run together in Google's text: "200 people.Model: ZLX". */
