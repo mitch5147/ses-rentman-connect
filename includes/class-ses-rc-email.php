@@ -275,7 +275,7 @@ class SES_RC_Email {
 			list( $name, $phone ) = SES_RC_Delivery::contact( $order );
 			$cells[] = $cell(
 				'Pickup or delivery',
-				'<strong>' . esc_html( $choice ) . '</strong>' . ( SES_RC_Delivery::unpriced( $order ) ? '<br>Price to be confirmed' : '' )
+				'<strong>' . esc_html( $choice ) . '</strong>' . ( '' !== SES_RC_Delivery::access( $order ) ? '<br>' . esc_html( SES_RC_Delivery::access( $order ) ) : '' ) . ( SES_RC_Delivery::unpriced( $order ) ? '<br>Price to be confirmed' : '' )
 				. ( '' !== $name ? '<br>On the day: ' . esc_html( $name ) . ', ' . esc_html( $phone ) : '' )
 			);
 		}

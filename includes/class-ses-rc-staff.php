@@ -617,7 +617,7 @@ class SES_RC_Staff {
 			return '';
 		}
 		list( $name, $phone ) = SES_RC_Delivery::contact( $order );
-		return '<p class="s"><b>' . esc_html( SES_RC_Delivery::choice( $order ) ) . '</b>'
+		return '<p class="s"><b>' . esc_html( SES_RC_Delivery::choice( $order ) ) . '</b>' . esc_html( '' !== SES_RC_Delivery::access( $order ) ? ' · ' . SES_RC_Delivery::access( $order ) : '' )
 			. ( '' !== $name ? ' · On the day: ' . esc_html( $name ) . ' <a href="' . esc_url( 'tel:' . preg_replace( '/[^\d+]/', '', $phone ), array( 'tel' ) ) . '">' . esc_html( $phone ) . '</a>' : '' ) . '</p>';
 	}
 

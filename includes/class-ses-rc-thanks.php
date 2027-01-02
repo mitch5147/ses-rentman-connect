@@ -139,7 +139,7 @@ class SES_RC_Thanks {
 		}
 		if ( '' !== SES_RC_Delivery::choice( $order ) ) {
 			list( $name, $phone ) = SES_RC_Delivery::contact( $order );
-			echo '<p class="ses-where"><span>Pickup or delivery</span><strong>' . esc_html( SES_RC_Delivery::choice( $order ) ) . '</strong>'
+			echo '<p class="ses-where"><span>Pickup or delivery</span><strong>' . esc_html( SES_RC_Delivery::choice( $order ) ) . '</strong>' . ( '' !== SES_RC_Delivery::access( $order ) ? '<br>' . esc_html( SES_RC_Delivery::access( $order ) ) : '' )
 				. ( SES_RC_Delivery::unpriced( $order ) ? '<br>Delivery price: to be confirmed' : '' )
 				. ( '' !== $name ? '<br>On the day: ' . esc_html( $name . ', ' . $phone ) : '' ) . '</p>';
 		}

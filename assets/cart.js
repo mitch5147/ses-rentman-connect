@@ -158,12 +158,17 @@
 		if ( ! note ) {
 			note = Object.assign( document.createElement( 'div' ), { className: 'ses-delivery-note' } );
 			note.setAttribute( 'role', 'status' );
-			note.append( Object.assign( document.createElement( 'strong' ), { textContent: 'Delivery costs extra.' } ), ' It can add a lot to a small order, and it isn\'t in the total yet. We\'ll confirm the delivery price with you before you pay for it.' );
+			note.append( Object.assign( document.createElement( 'strong' ), { textContent: 'Delivery costs extra.' } ), document.createElement( 'span' ) );
 		}
 		if ( box.nextElementSibling !== note ) {
 			box.after( note );
 		}
-		note.hidden = 'delivery' !== ( wp.data.select( checkoutStore ).getAdditionalFields() || {} )[ 'ses/delivery' ];
+		const fields = wp.data.select( checkoutStore ).getAdditionalFields() || {};
+		const text = ( fields[ 'ses/delivery-access' ] === 'carry' ? ' Stairs, lifts and long carries need extra crew too.' : ' It can add a lot to a small order.' ) + ' It isn\'t in the total yet. We\'ll confirm the price with you before you pay for it.';
+		if ( note.lastChild.textContent !== text ) {
+			note.lastChild.textContent = text;
+		}
+		note.hidden = fields[ 'ses/delivery' ] !== 'delivery';
 	};
 	const addClear = () => {
 		addTermsLink();
