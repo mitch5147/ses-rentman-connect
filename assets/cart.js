@@ -60,7 +60,7 @@
 		} catch ( e ) {} // Older browsers open it from the calendar icon.
 	} );
 
-	// Cart: "Clear hire list" under the gear. It asks first.
+	// Cart: "Clear cart" under the gear. It asks first.
 	const button = ( text, className, onclick ) => Object.assign( document.createElement( 'button' ), { type: 'button', textContent: text, className, onclick } );
 	if ( document.querySelector( '.wp-block-woocommerce-cart' ) ) {
 		const bar = Object.assign( document.createElement( 'div' ), { className: 'ses-clear-list' } );
@@ -72,10 +72,10 @@
 					bar.replaceChildren( 'That didn\'t work. Please refresh the page and try again.' );
 				} );
 			} );
-			bar.replaceChildren( 'Remove all gear from your list?', yes, button( 'No, keep it', 'ses-clear-no', start ) );
+			bar.replaceChildren( 'Remove all gear from your cart?', yes, button( 'No, keep it', 'ses-clear-no', start ) );
 			yes.focus();
 		};
-		const start = () => bar.replaceChildren( button( 'Clear hire list', 'ses-clear-no', ask ) );
+		const start = () => bar.replaceChildren( button( 'Clear cart', 'ses-clear-no', ask ) );
 		start();
 		const show = () => {
 			const table = document.querySelector( '.wc-block-cart .wc-block-cart-items' );

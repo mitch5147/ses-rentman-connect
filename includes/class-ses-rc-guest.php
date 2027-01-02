@@ -480,7 +480,7 @@ class SES_RC_Guest {
 		}
 		$text = WC()->cart->needs_payment()
 			? 'We hold the total on your card, but don\'t charge it yet. We check your gear is free, then confirm your booking and charge the card. If we can\'t do your dates, the hold is released.'
-			: 'Your list has an item priced on request, so there is nothing to pay yet. We\'ll confirm the price, then email you a link to pay.';
+			: 'Your cart has an item priced on request, so there is nothing to pay yet. We\'ll confirm the price, then email you a link to pay.';
 		if ( is_user_logged_in() && self::bank_from() > 0 && WC()->cart->needs_payment() ) {
 			$text .= ' If your booking comes to $' . number_format( self::bank_from() ) . ' or more, you can choose bank transfer instead.';
 		}

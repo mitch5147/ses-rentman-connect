@@ -3,7 +3,7 @@
 WordPress plugin that connects a WooCommerce hire shop to [Rentman](https://rentman.io):
 
 - Syncs Rentman equipment marked "In webshop" into WooCommerce products (preview first, never deletes).
-- Turns the cart into a hire list: hire dates and venue at checkout, no payment for account holders.
+- Turns the cart into a hire request: hire dates and venue at checkout, no payment for account holders.
 - Asks customers to create an account, with their contact details, before checkout (see below).
 - Sends each hire request to Rentman as a project request (test mode by default).
 - Updates itself from this repository's releases.

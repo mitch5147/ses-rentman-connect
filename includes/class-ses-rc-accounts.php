@@ -3,7 +3,7 @@
  * Accounts: a customer signs up, with all their details, before sending a hire request.
  *
  * - Visitors who open the checkout are sent to the account page, then straight back once
- *   they have signed up or logged in. WooCommerce keeps their hire list through this.
+ *   they have signed up or logged in. WooCommerce keeps their cart through this.
  * - Someone whose account lacks those details (they signed in with Google or Apple, or the
  *   account is older) is asked for them before checkout opens.
  * - The sign-up form asks for name, mobile, address and (optional) company and ABN, and
@@ -123,7 +123,7 @@ class SES_RC_Accounts {
 		if ( isset( $_GET['ses_deleted'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification -- only shows a message.
 			echo '<div class="woocommerce-message" role="status">Your details are deleted and your account is closed. We\'ve sent you an email about it.</div>';
 		}
-		$text = self::is_booking() ? 'Create an account to book. Your hire list is saved and you will come straight back to it.' : 'Create an account to book hire gear.';
+		$text = self::is_booking() ? 'Create an account to book. Your cart is saved and you will come straight back to it.' : 'Create an account to book hire gear.';
 		echo '<div class="woocommerce-info">' . esc_html( $text ) . ' Already have one? <a href="#username">Log in</a>.</div>';
 		// New customers first; WooCommerce puts the log-in form first.
 		echo '<style>

@@ -1,6 +1,6 @@
 <?php
 /**
- * Shop behaviour: hire list instead of a cart purchase.
+ * Shop behaviour: the cart sends a hire request instead of a purchase.
  *
  * - "Show price" items show the day rate; "Price on request" items hide it.
  * - No payment step: checkout becomes "Send hire request".
@@ -85,7 +85,7 @@ class SES_RC_Shop {
 		if ( $product instanceof WC_Product && 'request' === self::mode( $product ) ) {
 			return 'Request a price';
 		}
-		return 'Add to hire list';
+		return 'Add to cart';
 	}
 
 	public function cart_item_price( $html, $cart_item ) {
@@ -184,7 +184,7 @@ class SES_RC_Shop {
 	}
 
 	public function notice(): void {
-		echo '<div class="woocommerce-info ses-hire-notice">Prices shown are day rates and a guide only. Send your hire list and our team will confirm availability and send a quote, usually within a few hours on business days. No payment is taken now.</div>';
+		echo '<div class="woocommerce-info ses-hire-notice">Prices shown are day rates and a guide only. Send your request and our team will confirm availability and send a quote, usually within a few hours on business days. No payment is taken now.</div>';
 	}
 
 	/* ---------- Checkout fields ---------- */

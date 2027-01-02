@@ -341,7 +341,7 @@ class SES_RC_My_Details {
 			return;
 		}
 		echo '<p class="ses-lead">This closes your account. It can\'t be undone.</p><div class="ses-two ses-what"><div><h2>We delete</h2><ul class="ses-goes">
-			<li>Your account and how you sign in</li><li>Your mobile, email and address</li><li>Your saved hire list</li><li>Your notes and event addresses on past bookings</li></ul></div>
+			<li>Your account and how you sign in</li><li>Your mobile, email and address</li><li>Your saved cart</li><li>Your notes and event addresses on past bookings</li></ul></div>
 			<div><h2>We keep for 7 years</h2><ul class="ses-stays"><li>Your name, and your business name and ABN</li><li>What you hired, when, and what you paid</li><li>The hire terms you agreed to</li></ul>
 			<p>Companies have to keep these records. We don\'t use them for anything else.</p></div></div>
 			<p>Our team also clears your details from our booking system, and emails you when it\'s done.</p>';

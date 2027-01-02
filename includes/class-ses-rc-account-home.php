@@ -2,7 +2,7 @@
 /**
  * How the customer's account area looks and where it points them next.
  *
- * - The account home says what to do next: finish a saved hire list, or pick gear, or ask us.
+ * - The account home says what to do next: finish a saved cart, or pick gear, or ask us.
  * - The details page (class-ses-rc-accounts.php) is shown as one step on the way to a booking.
  * - Tabs run across the top in plain words. Downloads and saved cards are left out, because
  *   hire customers have neither.
@@ -139,7 +139,7 @@ class SES_RC_Account_Home {
 
 	public static function details_intro( string $first_name, bool $booking ): void {
 		$steps = $booking
-			? array( 'Hire list saved', 'Your details', 'Dates and venue' )
+			? array( 'Cart saved', 'Your details', 'Dates and venue' )
 			: array( 'Signed in', 'Your details', 'Pick your gear' );
 		echo '<ol class="ses-steps">';
 		foreach ( $steps as $i => $step ) {
@@ -155,7 +155,7 @@ class SES_RC_Account_Home {
 		echo '<h1>' . esc_html( '' !== $first_name ? 'Nearly there, ' . $first_name : 'Nearly there' ) . '</h1>';
 		echo '<p class="ses-lead">' . esc_html(
 			$booking
-				? 'Tell us who the booking is for. Your hire list is saved, and next you add your dates and venue.'
+				? 'Tell us who the booking is for. Your cart is saved, and next you add your dates and venue.'
 				: 'Tell us who you are once, and we\'ll fill it in for every booking. Next, you pick your gear.'
 		) . '</p>';
 	}
@@ -195,7 +195,7 @@ class SES_RC_Account_Home {
 		echo '<section class="ses-hello">' . self::photo() . '<div><h1>' . esc_html( '' !== $user->first_name ? 'Hi ' . $user->first_name : 'Hi there' ) . '</h1>';
 		if ( $count ) {
 			printf(
-				'<p>%s on your hire list, ready to send. Add your dates and venue and we\'ll check it for you.</p><p class="ses-go"><a class="button" href="%s">Finish my booking</a> <a class="ses-second" href="%s">Change my hire list</a> <a class="ses-second" href="%s">Add more gear</a></p>',
+				'<p>%s in your cart, ready to send. Add your dates and venue and we\'ll check it for you.</p><p class="ses-go"><a class="button" href="%s">Finish my booking</a> <a class="ses-second" href="%s">Change my cart</a> <a class="ses-second" href="%s">Add more gear</a></p>',
 				esc_html( sprintf( _n( '%d item is', '%d items are', $count, 'ses-rentman-connect' ), $count ) ),
 				esc_url( wc_get_checkout_url() ),
 				esc_url( wc_get_cart_url() ),
@@ -278,7 +278,7 @@ class SES_RC_Account_Home {
 
 	private function how_it_works(): void {
 		echo '<section><h2>How booking works</h2><ol class="ses-how">
-			<li><strong>Pick your gear</strong>Add what you need to your hire list.</li>
+			<li><strong>Pick your gear</strong>Add what you need to your cart.</li>
 			<li><strong>Send your dates and venue</strong>We only charge you once we confirm your gear.</li>
 			<li><strong>We check it and send a quote</strong>Usually within a few hours on business days.</li>
 			</ol></section>';
