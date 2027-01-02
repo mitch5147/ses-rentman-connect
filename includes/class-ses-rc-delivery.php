@@ -2,9 +2,10 @@
 /**
  * Pickup or delivery at checkout: which one, a preferred time, and who to call on the day.
  *
- * There is no delivery price here yet, so customers are told before they book that we confirm it first.
- * Staff add it under Transport in the Rentman project. The website reads the project's total, transport included,
- * so a dearer total than the card hold becomes a pay link and nobody is charged for delivery without seeing it.
+ * Small orders to Sydney CBD or near our warehouse get a price straight away, as their own line in the total.
+ * For anything else, customers are told before they book that it costs extra and we confirm the price first.
+ * Either way staff add it under Transport in the Rentman project. The website reads the project's total, transport
+ * included, so a dearer total than the card hold becomes a pay link and nobody is charged without seeing the price.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -19,23 +20,26 @@ class SES_RC_Delivery {
 	const FIELD_NAME  = 'ses/day-contact';
 	const FIELD_PHONE = 'ses/day-phone';
 
-	const TRY_HOOK   = 'ses_rc_try_sizes';
-	const TRY_OPTION = 'ses_rc_sizes_try';
-
 	/** Delivery prices only go as far as the ground floor or a loading dock. Anything else needs crew. */
 	const ACCESS = array( 'ground' => 'Ground floor or loading dock', 'carry' => 'Stairs, a lift or a long carry' );
 
-	private SES_RC_API $api;
+	const SESSION = 'ses_rc_delivery';
+	const KEY     = 'ses-delivery';
 
-	public function __construct( SES_RC_API $api ) {
-		$this->api = $api;
-	}
+	/** Our warehouse, 16 Carrington Road, Marrickville (Geoapify, 2 January 2027). */
+	const DEPOT = array( -33.919272, 151.156485 );
+
+	/** What a booking being sent says, which beats what the page told us earlier. */
+	private static array $posted = array();
 
 	public function register(): void {
 		add_action( 'woocommerce_init', array( $this, 'add_fields' ), 20 ); // After the dates and address, before the terms.
 		add_action( 'woocommerce_blocks_validate_location_order_fields', array( $this, 'validate' ), 10, 2 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'forget' ), 30 );
-		add_action( self::TRY_HOOK, array( $this, 'try_sizes' ) );
+		add_action( 'woocommerce_init', array( $this, 'talk_to_checkout' ) );
+		add_filter( 'rest_pre_dispatch', array( $this, 'read_answers' ), 10, 3 );
+		add_action( 'woocommerce_cart_emptied', static fn() => WC()->session && WC()->session->set( self::SESSION, null ) );
+		add_action( 'woocommerce_cart_calculate_fees', array( $this, 'add_price' ) );
 	}
 
 	/** Saved value => what it says on the form. */
@@ -100,6 +104,126 @@ class SES_RC_Delivery {
 		WC()->customer->save();
 	}
 
+	/* ---------- The price ---------- */
+
+	/** The checkout page tells us the answers as they're picked, and gets the price or the reason there isn't one. */
+	public function talk_to_checkout(): void {
+		if ( ! function_exists( 'woocommerce_store_api_register_update_callback' ) ) {
+			return;
+		}
+		woocommerce_store_api_register_update_callback(
+			array(
+				'namespace' => self::KEY,
+				'callback'  => static function ( $data ) {
+					WC()->session->set( self::SESSION, self::clean( (array) $data ) );
+				},
+			)
+		);
+		woocommerce_store_api_register_endpoint_data(
+			array(
+				'endpoint'        => 'cart',
+				'namespace'       => self::KEY,
+				'data_callback'   => array( self::class, 'quote' ),
+				'schema_callback' => static fn() => array(
+					'price' => array( 'description' => 'Delivery and collection, with GST. 0 = not priced.', 'type' => 'number', 'readonly' => true ),
+					'why'   => array( 'description' => 'Why there is no price.', 'type' => 'string', 'readonly' => true ),
+					'area'  => array( 'description' => 'Where the price is for.', 'type' => 'string', 'readonly' => true ),
+				),
+				'schema_type'     => ARRAY_A,
+			)
+		);
+	}
+
+	private static function clean( array $data ): array {
+		$how   = $data['how'] ?? '';
+		$where = $data['where'] ?? '';
+		return array(
+			'how'   => in_array( $how, array( 'pickup', 'delivery' ), true ) ? $how : '',
+			'where' => is_string( $where ) && isset( self::ACCESS[ $where ] ) ? $where : '',
+		);
+	}
+
+	public function read_answers( $result, $server, $request ) {
+		$fields = $request['additional_fields'] ?? null;
+		if ( is_array( $fields ) && isset( $fields[ self::FIELD_HOW ] ) && preg_match( '~^/wc/store(/v1)?/checkout$~', $request->get_route() ) ) {
+			self::$posted = self::clean( array( 'how' => $fields[ self::FIELD_HOW ], 'where' => $fields[ self::FIELD_WHERE ] ?? '' ) );
+		}
+		return $result;
+	}
+
+	/** @return array{price:float,why:string,area:string} */
+	public static function quote(): array {
+		$no    = static fn( string $why ): array => array( 'price' => 0.0, 'why' => $why, 'area' => '' );
+		$saved = self::$posted ?: ( WC()->session ? WC()->session->get( self::SESSION ) : null );
+		if ( ! is_array( $saved ) || 'delivery' !== $saved['how'] || ! WC()->cart ) {
+			return $no( '' );
+		}
+		if ( 'carry' === $saved['where'] ) {
+			return $no( 'carry' );
+		}
+		$gear = 0.0;
+		foreach ( WC()->cart->get_cart() as $item ) {
+			if ( 'request' === SES_RC_Shop::mode( $item['data'] ) ) {
+				return $no( 'request' );
+			}
+			// One day's hire: a long hire isn't a bigger load. Rentman has no weights for most of our gear.
+			$gear += (float) wc_get_product( $item['data']->get_id() )->get_price() * $item['quantity'];
+		}
+		if ( $gear > (float) SES_RC_Settings::get( 'delivery_max' ) ) {
+			return $no( 'big' );
+		}
+		$pin  = WC()->session->get( SES_RC_Places::SESSION_PIN );
+		$area = self::area( is_array( $pin ) ? $pin : null );
+		$each = 'cbd' === $area ? (float) SES_RC_Settings::get( 'delivery_cbd' ) : ( 'local' === $area ? (float) SES_RC_Settings::get( 'delivery_local' ) : 0.0 );
+		if ( $each <= 0 ) {
+			return $no( 'pin' === $area ? 'pin' : 'far' );
+		}
+		if ( 'ground' !== $saved['where'] ) {
+			return $no( 'where' );
+		}
+		return array(
+			'price' => round( 2 * $each * ( SES_RC_Settings::add_gst() ? 1.1 : 1 ), 2 ),
+			'why'   => '',
+			'area'  => 'cbd' === $area ? 'Sydney CBD' : 'Local',
+		);
+	}
+
+	/** 'cbd', 'local', 'far', or 'pin' when we don't know where it is. The CBD is inside the local distance, so it goes first. */
+	private static function area( ?array $pin ): string {
+		if ( ! $pin || '' === $pin['postcode'] ) {
+			return 'pin';
+		}
+		if ( in_array( $pin['postcode'], preg_split( '/\D+/', (string) SES_RC_Settings::get( 'delivery_cbd_codes' ) ), true ) ) {
+			return 'cbd';
+		}
+		return self::km( $pin['lat'], $pin['lon'] ) <= (float) SES_RC_Settings::get( 'delivery_km' ) ? 'local' : 'far';
+	}
+
+	/** Straight line from our warehouse. */
+	private static function km( float $lat, float $lon ): float {
+		$a = deg2rad( self::DEPOT[0] );
+		$b = deg2rad( $lat );
+		$h = sin( ( $b - $a ) / 2 ) ** 2 + cos( $a ) * cos( $b ) * sin( deg2rad( $lon - self::DEPOT[1] ) / 2 ) ** 2;
+		return 12742 * asin( sqrt( $h ) );
+	}
+
+	public function add_price( $cart ): void {
+		$quote = self::quote();
+		if ( $quote['price'] > 0 ) {
+			$cart->add_fee( 'Delivery and collection (' . $quote['area'] . ')', $quote['price'], false );
+		}
+	}
+
+	/** What the website charged for delivery, with GST. */
+	public static function price( WC_Order $order ): float {
+		foreach ( $order->get_fees() as $fee ) {
+			if ( str_starts_with( $fee->get_name(), 'Delivery and collection' ) ) {
+				return (float) $fee->get_total();
+			}
+		}
+		return 0.0;
+	}
+
 	/* ---------- What the customer chose ---------- */
 
 	private static function saved( WC_Order $order, string $field ): string {
@@ -147,9 +271,11 @@ class SES_RC_Delivery {
 			return array();
 		}
 		list( $name, $phone ) = self::contact( $order );
+		$price = self::price( $order );
+		$told  = $price > 0 ? 'The customer was shown $' . number_format( SES_RC_Settings::rentman_price( $price ), 2 ) . ' + GST, there and back' : 'No price given yet';
 		return array_filter(
 			array(
-				'delivery' === $how ? 'DELIVERY WANTED, ' . self::time( $order ) . ' on the first day. No price given yet: add it under Transport in the project.' : 'PICKUP, ' . self::time( $order ) . ' on the first day.',
+				'delivery' === $how ? 'DELIVERY WANTED, ' . self::time( $order ) . ' on the first day. ' . $told . ': add it under Transport in the project.' : 'PICKUP, ' . self::time( $order ) . ' on the first day.',
 				'' !== self::access( $order ) ? 'Unloading: ' . self::access( $order ) . ( 'carry' === self::saved( $order, self::FIELD_WHERE ) ? '. Add crew to the project.' : '' ) : '',
 				'' !== $name ? 'Contact on the day: ' . $name . ' ' . $phone : '',
 			)
@@ -163,28 +289,5 @@ class SES_RC_Delivery {
 			return 'We\'ll be in touch about pick-up or delivery.';
 		}
 		return 'pickup' === $how ? 'You\'re picking up the gear. We\'ll be in touch to lock in the time.' : 'We\'re delivering the gear. We\'ll be in touch to lock in the time.';
-	}
-
-	/* ---------- Size of the gear ---------- */
-
-	/**
-	 * Does Rentman know how heavy and big the webshop gear is? Keeps the answer in the option ses_rc_sizes_try.
-	 * wp cron event schedule ses_rc_try_sizes now
-	 */
-	public function try_sizes(): void {
-		$list = $this->api->get_all( 'equipment', array( 'id', 'name', 'in_shop', 'in_archive', 'is_combination', 'weight', 'volume', 'length', 'width', 'height' ) );
-		if ( is_wp_error( $list ) ) {
-			update_option( self::TRY_OPTION, $list->get_error_code(), false );
-			return;
-		}
-		$list = array_filter( $list, static fn( $row ) => ! empty( $row['in_shop'] ) && empty( $row['in_archive'] ) );
-		$has  = static fn( string $key ): int => count( array_filter( $list, static fn( $row ) => (float) ( $row[ $key ] ?? 0 ) > 0 ) );
-		$out  = array( 'items' => count( $list ), 'weight' => $has( 'weight' ), 'volume' => $has( 'volume' ), 'length' => $has( 'length' ), 'kits' => $has( 'is_combination' ), 'sample' => array() );
-		foreach ( array_slice( array_filter( $list, static fn( $row ) => (float) ( $row['weight'] ?? 0 ) > 0 || ! empty( $row['is_combination'] ) ), 0, 30 ) as $row ) {
-			$out['sample'][] = $row['name'] . ': ' . ( $row['weight'] ?? '-' ) . ' / ' . ( $row['volume'] ?? '-' ) . ( empty( $row['is_combination'] ) ? '' : ' kit' );
-		}
-		$place = json_decode( wp_remote_retrieve_body( wp_remote_get( add_query_arg( array( 'text' => rawurlencode( '16 Carrington Road, Marrickville NSW 2204' ), 'filter' => 'countrycode:au', 'limit' => 1, 'format' => 'json', 'apiKey' => rawurlencode( SES_RC_Places::key() ) ), 'https://api.geoapify.com/v1/geocode/search' ), array( 'headers' => array( 'Referer' => home_url( '/' ), 'Origin' => home_url() ) ) ) ), true )['results'][0] ?? array();
-		$out['depot'] = array_intersect_key( $place, array_flip( array( 'formatted', 'lat', 'lon' ) ) );
-		update_option( self::TRY_OPTION, $out, false );
 	}
 }

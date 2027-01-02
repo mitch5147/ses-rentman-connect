@@ -22,6 +22,12 @@ class SES_RC_Settings {
 		'accounts_email' => '',
 		// People with an account may choose bank transfer from this total (with GST). 0 = cards only.
 		'bank_from'     => 2000,
+		// Delivery prices, each way and before GST. 0 = always "we'll confirm the price".
+		'delivery_local'     => 50,
+		'delivery_cbd'       => 100,
+		'delivery_km'        => 10,      // How far from the warehouse Local goes, in a straight line.
+		'delivery_cbd_codes' => '2000',  // Postcodes that count as Sydney CBD.
+		'delivery_max'       => 500,     // Gear dearer than this for one day may need a van or truck, so no price is shown.
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
 		'add_gst'       => 1,
 		// Rentman folders whose items are left off the website (comma separated names, any level), e.g. goods for sale.
@@ -59,6 +65,10 @@ class SES_RC_Settings {
 			$list          = array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input[ $key ] ?? '' ) ) ) ) );
 			$clean[ $key ] = $list ? implode( ', ', $list ) : self::DEFAULTS[ $key ];
 		}
+		foreach ( array( 'delivery_local', 'delivery_cbd', 'delivery_km', 'delivery_max' ) as $key ) {
+			$clean[ $key ] = isset( $input[ $key ] ) && is_numeric( $input[ $key ] ) ? max( 0, round( (float) $input[ $key ], 2 ) ) : self::get( $key );
+		}
+		$clean['delivery_cbd_codes'] = isset( $input['delivery_cbd_codes'] ) ? implode( ', ', array_filter( preg_split( '/\D+/', (string) $input['delivery_cbd_codes'] ) ) ) : self::get( 'delivery_cbd_codes' );
 		update_option( self::OPTION, $clean, false );
 
 		// Address of any Rentman job, so the staff page can open the right one. Blank or not Rentman = no links.

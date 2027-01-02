@@ -255,9 +255,14 @@ class SES_RC_Requests {
 				: 'NEXT STEP: check availability and price in Rentman, then open the booking and press Confirm or Decline. If the price changed, edit it on the order first.';
 		}
 		if ( 'delivery' === SES_RC_Delivery::how( $order ) ) {
-			$add = $auto ? 'under Transport in the Rentman project before you set it to Confirmed.' : 'to the booking before you confirm.';
-			// A card booking gets a pay link when delivery makes it dearer. A bank transfer has nothing to stop it.
-			$lines[0] .= ' They want delivery. ' . ( SES_RC_Guest::pays_by_card( $order ) ? 'Add the price ' . $add : 'Tell them the price and get their OK, then add it ' . $add );
+			$price = SES_RC_Delivery::price( $order );
+			$add   = $auto ? 'under Transport in the Rentman project before you set it to Confirmed.' : 'to the booking before you confirm.';
+			if ( $price > 0 ) {
+				$lines[0] .= ' They want delivery, and ' . html_entity_decode( wp_strip_all_tags( wc_price( $price ) ), ENT_QUOTES, 'UTF-8' ) . ' for it is in the total.' . ( $auto ? ' Add it ' . $add : '' );
+			} else {
+				// A card booking gets a pay link when delivery makes it dearer. A bank transfer has nothing to stop it.
+				$lines[0] .= ' They want delivery. ' . ( SES_RC_Guest::pays_by_card( $order ) ? 'Add the price ' . $add : 'Tell them the price and get their OK, then add it ' . $add );
+			}
 		}
 		SES_RC_Email::team( $subject, $lines, $order );
 	}

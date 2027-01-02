@@ -40,9 +40,17 @@ WooCommerce's own "Direct bank transfer" is switched on and worded by this plugi
 
 ## Pickup or delivery
 
-Checkout asks everyone for pickup or delivery and a preferred time, and for a contact on the day if that's someone else (`includes/class-ses-rc-delivery.php`). Choosing delivery shows that it costs extra and isn't in the total yet. The answers go on the order, the page after booking, both emails, the staff page and Rentman's remark.
+Checkout asks everyone for pickup or delivery and a preferred time, and for a contact on the day if that's someone else (`includes/class-ses-rc-delivery.php`). The answers go on the order, the page after booking, both emails, the staff page and Rentman's remark.
 
-Add the delivery price under Transport in the Rentman project. The website reads the project's total, transport included, and adds GST. If that is more than the card hold, the customer gets a pay link with transport on its own line instead of a charge. A bank transfer has no such stop, so staff are asked to tell those customers the price first.
+Delivery gets a price at checkout, as its own line in the total and the card hold, when all of these are true:
+
+- the event address was picked from the suggestions or pinned on the map, in a Sydney CBD postcode or within the Local distance (a straight line from the warehouse)
+- we unload at the ground floor or a loading dock
+- the gear comes to no more than the set amount for one day, as a rough guide to size, because Rentman has no weight for most gear
+
+Otherwise customers are told delivery costs extra and we'll confirm the price. Prices, distance, postcodes and the gear limit are in WooCommerce > Rentman Connect. The prices there are each way and before GST; customers see both ways with GST.
+
+Staff always add the delivery under Transport in the Rentman project. The website reads the project's total, transport included, and adds GST. If that is more than the card hold, the customer gets a pay link with transport on its own line instead of a charge. A bank transfer has no such stop, so staff are asked to tell those customers the price first.
 
 ## Guest booking with a card hold
 

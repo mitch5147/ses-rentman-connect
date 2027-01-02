@@ -52,10 +52,10 @@
 		} );
 	}
 
-	// Delivery as its own line, apart from the gear.
-	const DeliveryLine = () => {
+	// Delivery as its own line, apart from the gear. Once it has a price, WooCommerce shows that line itself.
+	const DeliveryLine = ( { extensions } ) => {
 		const how = wp.data.useSelect( ( select ) => ( select( wc.wcBlocksData.checkoutStore ).getAdditionalFields?.() || {} )[ 'ses/delivery' ], [] );
-		return how === 'delivery' ? el( 'div', { className: 'ses-gst ses-delivery-line' }, el( 'span', null, 'Delivery, not in the total' ), el( 'span', null, 'We\'ll confirm' ) ) : null;
+		return how === 'delivery' && ! extensions?.[ 'ses-delivery' ]?.price ? el( 'div', { className: 'ses-gst ses-delivery-line' }, el( 'span', null, 'Delivery, not in the total' ), el( 'span', null, 'We\'ll confirm' ) ) : null;
 	};
 	if ( wc.wcBlocksData.checkoutStore && wc.blocksCheckout.ExperimentalOrderMeta ) {
 		wp.plugins.registerPlugin( 'ses-delivery', {
@@ -148,8 +148,33 @@
 			row.after( Object.assign( document.createElement( 'a' ), { className: 'ses-terms-link', href: window.sesRcCart.terms, target: '_blank', rel: 'noopener', textContent: 'Read the hire terms (opens in a new tab)' } ) );
 		}
 	};
+	// The price follows the answers, like the dates above.
+	let told = '';
+	const sendDelivery = () => {
+		const fields = wp.data.select( checkoutStore ).getAdditionalFields() || {};
+		const data = { how: fields[ 'ses/delivery' ] || '', where: fields[ 'ses/delivery-access' ] || '' };
+		const now = data.how + '|' + data.where;
+		const quote = wp.data.select( wc.wcBlocksData.cartStore ).getCartData().extensions?.[ 'ses-delivery' ] || {};
+		if ( now === told || ( ! told && ! data.how && ! quote.price && ! quote.why ) ) {
+			return;
+		}
+		told = now;
+		wc.blocksCheckout.extensionCartUpdate( { namespace: 'ses-delivery', data } ).catch( () => {
+			told = '';
+		} );
+	};
 	// Delivery costs extra, and people have to know that before they book.
+	const LATER = ' It isn\'t in the total yet. We\'ll confirm the price with you before you pay for it.';
+	const WHY = {
+		where: ' Tell us where we unload to see the price.',
+		pin: ' To see the price, choose your event address from the list as you type. If you can\'t find it, we\'ll confirm the price with you before you pay for it.',
+		carry: ' Stairs, lifts and long carries need extra crew too.' + LATER,
+		big: ' This order may need a bigger vehicle.' + LATER,
+		far: ' We don\'t have a set price for your area.' + LATER,
+		request: LATER,
+	};
 	const addDeliveryNote = () => {
+		sendDelivery();
 		const box = document.querySelector( '.wc-block-checkout select[id$="ses-delivery"]' )?.closest( '.wc-blocks-components-select, .wc-block-components-select-input' );
 		if ( ! box ) {
 			return;
@@ -158,17 +183,24 @@
 		if ( ! note ) {
 			note = Object.assign( document.createElement( 'div' ), { className: 'ses-delivery-note' } );
 			note.setAttribute( 'role', 'status' );
-			note.append( Object.assign( document.createElement( 'strong' ), { textContent: 'Delivery costs extra.' } ), document.createElement( 'span' ) );
+			note.append( document.createElement( 'strong' ), document.createElement( 'span' ) );
 		}
-		if ( box.nextElementSibling !== note ) {
-			box.after( note );
+		// Under "Where do we unload?" when that shows, so the answer is right above the price.
+		const where = document.querySelector( '.wc-block-checkout select[id$="ses-delivery-access"]' )?.closest( '.wc-blocks-components-select, .wc-block-components-select-input' );
+		if ( ( where || box ).nextElementSibling !== note ) {
+			( where || box ).after( note );
 		}
-		const fields = wp.data.select( checkoutStore ).getAdditionalFields() || {};
-		const text = ( fields[ 'ses/delivery-access' ] === 'carry' ? ' Stairs, lifts and long carries need extra crew too.' : ' It can add a lot to a small order.' ) + ' It isn\'t in the total yet. We\'ll confirm the price with you before you pay for it.';
-		if ( note.lastChild.textContent !== text ) {
-			note.lastChild.textContent = text;
-		}
-		note.hidden = fields[ 'ses/delivery' ] !== 'delivery';
+		const quote = wp.data.select( wc.wcBlocksData.cartStore ).getCartData().extensions?.[ 'ses-delivery' ] || {};
+		const text = quote.price
+			? [ 'Delivery is $' + quote.price.toFixed( 2 ).replace( /\.00$/, '' ) + '.', ' That covers dropping off and collecting (' + ( quote.area === 'Local' ? 'local area' : quote.area ) + ', GST included), and it\'s now in your total.' ]
+			: [ 'Delivery costs extra.', WHY[ quote.why ] || LATER ];
+		text.forEach( ( words, i ) => {
+			if ( note.childNodes[ i ].textContent !== words ) {
+				note.childNodes[ i ].textContent = words;
+			}
+		} );
+		note.classList.toggle( 'ses-delivery-priced', !! quote.price );
+		note.hidden = ( wp.data.select( checkoutStore ).getAdditionalFields() || {} )[ 'ses/delivery' ] !== 'delivery';
 	};
 	const addClear = () => {
 		addTermsLink();

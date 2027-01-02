@@ -308,6 +308,15 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row">Delivery prices</th>
+						<td>
+							<p>Local: $ <input name="delivery_local" aria-label="Local delivery, each way" type="number" min="0" step="0.01" style="width:7em" value="<?php echo esc_attr( $settings['delivery_local'] ); ?>"> each way, within <input name="delivery_km" aria-label="Local distance in km" type="number" min="0" step="0.5" style="width:5em" value="<?php echo esc_attr( $settings['delivery_km'] ); ?>"> km of the warehouse</p>
+							<p>Sydney CBD: $ <input name="delivery_cbd" aria-label="Sydney CBD delivery, each way" type="number" min="0" step="0.01" style="width:7em" value="<?php echo esc_attr( $settings['delivery_cbd'] ); ?>"> each way, for postcodes <input name="delivery_cbd_codes" aria-label="Sydney CBD postcodes" type="text" style="width:12em" value="<?php echo esc_attr( $settings['delivery_cbd_codes'] ); ?>"></p>
+							<p>Only when the gear comes to $ <input name="delivery_max" aria-label="Most gear per day for a delivery price" type="number" min="0" step="1" style="width:7em" value="<?php echo esc_attr( $settings['delivery_max'] ); ?>"> or less for one day, with GST</p>
+							<p class="description">Before GST. Customers see both ways together, with GST. Bigger orders, other areas, stairs and lifts say "we'll confirm the price". Put 0 as a price to always say that.</p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row">Send requests to Rentman</th>
 						<td>
 							<label><input name="live_requests" type="checkbox" value="1" <?php checked( 1, (int) $settings['live_requests'] ); ?>>

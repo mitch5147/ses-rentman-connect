@@ -201,7 +201,7 @@
 	const dropped = async ( { lat, lng } ) => {
 		const move = ++moves;
 		before = before || { pin, text: input.value };
-		pin = { ...( pin || {} ), lat, lon: lng };
+		pin = { ...( pin || {} ), lat, lon: lng, postcode: '' };
 		place( lat, lng );
 		save();
 
@@ -234,6 +234,10 @@
 		} catch ( e ) {}
 		if ( move !== moves ) {
 			return;
+		}
+		if ( near?.postcode && pin ) {
+			pin = { ...pin, postcode: near.postcode }; // The delivery price goes by where the pin is.
+			save();
 		}
 		where.textContent = near ? 'You moved it near ' + label( near ) : 'You moved it to a spot with no address nearby.';
 		marker.getPopup()?.update();
