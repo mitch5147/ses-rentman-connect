@@ -324,6 +324,20 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="ses_fb_pixel">Facebook pixel</label></th>
+						<td>
+							<input name="fb_pixel_id" id="ses_fb_pixel" type="text" class="regular-text" value="<?php echo esc_attr( $settings['fb_pixel_id'] ); ?>" placeholder="123456789012345">
+							<p class="description">The long number from Facebook Events Manager. Counts the same steps as above, for Facebook and Instagram ads. Same rules: main address only, never staff, never names or contact details.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_clarity">Microsoft Clarity</label></th>
+						<td>
+							<input name="clarity_id" id="ses_clarity" type="text" class="regular-text" value="<?php echo esc_attr( $settings['clarity_id'] ); ?>" placeholder="abcd1234ef">
+							<p class="description">The project ID from clarity.microsoft.com. Records how people scroll and tap, as videos and heatmaps. Never runs on the contact, sign-in, booking or account pages, or for anyone signed in.</p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row">Send requests to Rentman</th>
 						<td>
 							<label><input name="live_requests" type="checkbox" value="1" <?php checked( 1, (int) $settings['live_requests'] ); ?>>

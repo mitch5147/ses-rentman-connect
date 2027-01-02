@@ -93,7 +93,7 @@ Address suggestions and the map pin at checkout come from Geoapify (`assets/plac
 
 Customer emails (`includes/class-ses-rc-email.php`) have our logo, colours and company footer, and replace WooCommerce's own email header and footer. Booking emails show a booking summary. Account customers get the same booking emails as guests, with bank transfer wording when they chose that.
 
-## Visitor numbers (Google Analytics)
+## Visitor numbers (Google Analytics, Facebook, Microsoft Clarity)
 
 Paste the measurement ID (G-...) in WooCommerce > Rentman Connect > Google Analytics. Counting only happens on sydneyeventservices.com.au, so the test site never adds to the real numbers; there, `window.sesStats.sent` in the browser console shows what would have been counted.
 
@@ -107,4 +107,8 @@ Paste the measurement ID (G-...) in WooCommerce > Rentman Connect > Google Analy
 | `purchase` | booking sent. It may still change or be cancelled, so the value isn't income |
 | `generate_lead`, `phone_click`, `email_click` | contact form sent, phone number or email tapped |
 
-No names, emails, phone numbers, addresses or order keys are sent. Google's script can read form fields by itself, so on pages with a form it runs in an empty frame (`assets/stats.html`). Signed-in staff aren't counted, nor is a device that has opened `/?ses-stats=off`.
+No names, emails, phone numbers, addresses or order keys are sent. Google's script can read form fields by itself, so on pages with a form it runs in an empty frame (`assets/stats.html`). Signed-in staff aren't counted, nor is a device that has opened `/?ses-stats=off`. All of this applies to Facebook and Clarity too.
+
+- **Facebook pixel** (number in the same settings): `assets/stats.js` sends page views, searches, and the steps above under Facebook's names (ViewContent, AddToCart, InitiateCheckout, AddPaymentInfo, Purchase, Lead, Contact, CompleteRegistration) as picture requests. Facebook's own script is never loaded, because it can read the page. Nothing is sent for visitors in European time zones.
+- **Microsoft Clarity** (project ID in the same settings): films scrolling and taps. It only loads on pages without a form, never at sign-in, checkout or in accounts, and never for anyone signed in.
+- **Found us through** (`includes/class-ses-rc-source.php`): staff bookings, booking emails to staff and contact form emails say how the person reached the site, such as "Google search". It comes from WooCommerce's order attribution, which has to stay on.

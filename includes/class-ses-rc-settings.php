@@ -30,6 +30,9 @@ class SES_RC_Settings {
 		'delivery_max'       => 500,     // Gear dearer than this for one day may need a van or truck, so no price is shown.
 		// Google Analytics measurement ID (G-...). Empty = no visitor numbers.
 		'ga_id'         => '',
+		// Facebook (Meta) pixel number and Microsoft Clarity project ID. Empty = off.
+		'fb_pixel_id'   => '',
+		'clarity_id'    => '',
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
 		'add_gst'       => 1,
 		// Rentman folders whose items are left off the website (comma separated names, any level), e.g. goods for sale.
@@ -62,6 +65,8 @@ class SES_RC_Settings {
 			'add_gst'       => empty( $input['add_gst'] ) ? 0 : 1,
 			'skip_folders'  => implode( ', ', array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input['skip_folders'] ?? '' ) ) ) ) ) ),
 			'ga_id'         => isset( $input['ga_id'] ) ? SES_RC_Stats::clean_id( (string) $input['ga_id'] ) : self::get( 'ga_id' ),
+			'fb_pixel_id'   => isset( $input['fb_pixel_id'] ) ? SES_RC_Stats::clean_pixel( (string) $input['fb_pixel_id'] ) : self::get( 'fb_pixel_id' ),
+			'clarity_id'    => isset( $input['clarity_id'] ) ? SES_RC_Stats::clean_clarity( (string) $input['clarity_id'] ) : self::get( 'clarity_id' ),
 			'watch_rentman' => empty( $input['watch_rentman'] ) ? 0 : 1,
 		);
 		foreach ( array( 'confirm_statuses', 'later_statuses', 'cancel_statuses' ) as $key ) {

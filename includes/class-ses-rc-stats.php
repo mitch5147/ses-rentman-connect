@@ -1,11 +1,13 @@
 <?php
 /**
- * Visitor numbers in Google Analytics: what people search for, where they come from, and where they stop before booking.
+ * Visitor numbers in Google Analytics, and if set the Facebook pixel and Microsoft Clarity: what people search for, where they come from, and where they stop before booking.
  *
- * - Counts only on the main address. Any other copy of the site, like new., loads nothing from Google.
+ * - Counts only on the main address. Any other copy of the site, like new., loads nothing from Google, Facebook or Microsoft.
  * - Staff aren't counted, and neither is a device that has opened /?ses-stats=off.
  * - No names, emails, phone numbers, addresses or order keys are sent. On pages where people type or see those,
  *   Google's script runs in an empty page of its own (assets/stats.html), because it can read form fields by itself.
+ * - Facebook's own script never loads. stats.js sends it each step as a plain picture request, with the same cleaned details.
+ * - Clarity records the screen, so it only loads on pages without a form, for people who aren't signed in.
  *
  * Event names are Google's own, so its "Purchase journey" and "Checkout journey" reports work without any setup.
  */
@@ -21,7 +23,7 @@ class SES_RC_Stats {
 	const FRESH  = 30 * MINUTE_IN_SECONDS; // A booking counts when its page is first seen, not when they come back to it.
 
 	public function register(): void {
-		if ( '' === self::id() ) {
+		if ( '' === self::id() . self::pixel() . self::clarity() ) {
 			return;
 		}
 		add_action( 'wp_enqueue_scripts', array( $this, 'script' ), 30 );
@@ -36,6 +38,23 @@ class SES_RC_Stats {
 	public static function clean_id( string $id ): string {
 		$id = strtoupper( trim( $id ) );
 		return preg_match( '/^G-[A-Z0-9]{6,14}$/', $id ) ? $id : '';
+	}
+
+	public static function pixel(): string {
+		return (string) SES_RC_Settings::get( 'fb_pixel_id' );
+	}
+
+	public static function clean_pixel( string $id ): string {
+		return preg_match( '/^\d{10,20}$/', trim( $id ) ) ? trim( $id ) : '';
+	}
+
+	public static function clarity(): string {
+		return (string) SES_RC_Settings::get( 'clarity_id' );
+	}
+
+	public static function clean_clarity( string $id ): string {
+		$id = strtolower( trim( $id ) );
+		return preg_match( '/^[a-z0-9]{6,20}$/', $id ) ? $id : '';
 	}
 
 	/** The test site and any other copy never count. */
@@ -66,6 +85,8 @@ class SES_RC_Stats {
 			'window.sesRcStats=' . wp_json_encode(
 				array(
 					'id'     => self::id(),
+					'pixel'  => self::pixel(),
+					'clarity' => is_user_logged_in() ? '' : self::clarity(),
 					'live'   => self::counts_here(),
 					'staff'  => current_user_can( 'edit_posts' ) || SES_RC_Staff::allowed(),
 					'sealed' => is_account_page() || is_checkout(),
