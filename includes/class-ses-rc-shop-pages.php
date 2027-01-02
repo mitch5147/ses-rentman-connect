@@ -17,7 +17,7 @@ class SES_RC_Shop_Pages {
 
 	public function register(): void {
 		add_action( 'woocommerce_single_product_summary', array( $this, 'how_hiring_works' ), 35 ); // Under the button, above the SKU.
-		add_filter( 'rank_math/frontend/description', array( $this, 'space_lines' ) );
+		add_filter( 'rank_math/frontend/description', array( $this, 'space_lines' ), 99 ); // After Rank Math's own shop step.
 
 		// No payment buttons on item pages, so they don't need Stripe's script.
 		add_filter( 'wc_stripe_load_scripts_on_product_page_when_prbs_disabled', '__return_false' );
