@@ -22,6 +22,10 @@ Install: download `ses-rentman-connect.zip` from the latest release, then Plugin
 
 `includes/class-ses-rc-words.php` holds two lists. `SAME_AS` is what customers type and what our gear is called ("smoke machine" finds fog and haze machines); shop search also matches plurals and category names. `SPELLING` corrects known slips in Rentman's names and descriptions as they are synced. Rentman itself isn't changed, and products set to keep their website text are left alone.
 
+## Item pages and stored pages
+
+`includes/class-ses-rc-shop-pages.php` puts "How hiring works" under each item's button, and tells LiteSpeed Cache to keep pages for a week (8 hours for a page with the contact form, whose security code runs out). A change to an item's price or photo clears all stored pages, because WooCommerce saves those without the event LiteSpeed listens for. Cart, checkout, account and staff pages are never stored (LiteSpeed Cache > Cache > Excludes).
+
 ## Accounts before booking
 
 Switch these on when setting up a site (WooCommerce > Settings > Accounts & Privacy): account creation on the My account page, and customers choosing their own password. Set the checkout block's Company field to optional, otherwise checkout clears the company name given at sign-up, and its Phone field to required.
