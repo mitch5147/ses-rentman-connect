@@ -221,7 +221,7 @@ RULES;
 	/** Makes the folder with its lock in place, so the lock is there before any file is. */
 	public function make_files_folder(): void {
 		$dir  = ABSPATH . self::FILES_DIR;
-		$made = md5( self::FILES_RULES . implode( '', self::FILES_CHECK ) );
+		$made = md5( '0755' . self::FILES_RULES . implode( '', self::FILES_CHECK ) );
 		if ( get_option( 'ses_rc_old_files' ) === $made && is_file( $dir . '/.htaccess' ) || get_transient( 'ses_rc_old_files_tried' ) === $made ) {
 			return;
 		}
@@ -232,7 +232,12 @@ RULES;
 		}
 		foreach ( self::FILES_CHECK as $name => $content ) {
 			file_put_contents( $dir . '/' . $name, $content );
+			chmod( $dir . '/' . $name, 0644 );
 		}
+		chmod( $dir . '/.htaccess', 0644 );
+		// wp_mkdir_p() copies the site folder's permissions, and cPanel's 0750 there keeps the web server out of new folders.
+		chmod( $dir . '/0000', 0755 );
+		chmod( $dir, 0755 );
 		// phpcs:enable
 		update_option( 'ses_rc_old_files', $made );
 	}
