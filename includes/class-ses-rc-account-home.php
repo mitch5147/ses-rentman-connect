@@ -326,11 +326,14 @@ class SES_RC_Account_Home {
 	}
 
 	private function how_it_works(): void {
+		$last = SES_RC_Guest::stripe_ready()
+			? '<strong>We check it and confirm</strong>Then we charge your card. Usually within a few hours on business days.'
+			: '<strong>We check it and send a quote</strong>Usually within a few hours on business days.';
 		echo '<section><h2>How booking works</h2><ol class="ses-how">
 			<li><strong>Pick your gear</strong>Add what you need to your cart.</li>
 			<li><strong>Send your dates and venue</strong>We only charge you once we confirm your gear.</li>
-			<li><strong>We check it and send a quote</strong>Usually within a few hours on business days.</li>
-			</ol></section>';
+			<li>' . $last . '</li>
+			</ol></section>'; // phpcs:ignore WordPress.Security.EscapeOutput -- fixed text above.
 	}
 
 	private function details( int $user_id ): void {

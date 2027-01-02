@@ -124,7 +124,10 @@ class SES_RC_Accounts {
 			echo '<div class="woocommerce-message" role="status">Your details are deleted and your account is closed. We\'ve sent you an email about it.</div>';
 		}
 		$text = self::is_booking() ? 'Create an account to book. Your cart is saved and you will come straight back to it.' : 'Create an account to book hire gear.';
-		echo '<div class="woocommerce-info">' . esc_html( $text ) . ' Already have one? <a href="#username">Log in</a>.</div>';
+		$guest = ! self::is_booking() && SES_RC_Guest::stripe_ready()
+			? '<br>Don\'t want an account? <a href="' . esc_url( wc_get_page_permalink( 'shop' ) ) . '">Add gear to your cart</a>, then choose "Book as a guest" at checkout.'
+			: '';
+		echo '<div class="woocommerce-info">' . esc_html( $text ) . ' Already have one? <a href="#username">Log in</a>.' . $guest . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput -- escaped above.
 		// New customers first; WooCommerce puts the log-in form first.
 		echo '<style>
 			#customer_login{display:flex;flex-wrap:wrap;gap:40px;align-items:flex-start}

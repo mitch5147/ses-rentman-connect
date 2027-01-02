@@ -81,6 +81,7 @@ class SES_RC_Words {
 		'piggback'      => 'piggyback',
 		'reciever'      => 'receiver',
 		'smoothnes'     => 'smoothness',
+		'super clamp \\ mafer clamp' => 'Super Clamp / Mafer Clamp',
 		'soft boxed'    => 'soft boxes',
 		'speeden up'    => 'speed up',
 		'high spee'     => 'high speed',
