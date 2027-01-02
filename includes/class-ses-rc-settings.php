@@ -25,7 +25,7 @@ class SES_RC_Settings {
 		// Delivery prices, each way and before GST. 0 = always "we'll confirm the price".
 		'delivery_local'     => 50,
 		'delivery_cbd'       => 100,
-		'delivery_km'        => 7,       // How far from the warehouse Local goes, in a straight line.
+		'delivery_km'        => 4,       // How far from the warehouse Local goes, in a straight line.
 		'delivery_cbd_codes' => '2000',  // Postcodes that count as Sydney CBD.
 		'delivery_max'       => 500,     // Gear dearer than this for one day may need a van or truck, so no price is shown.
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
