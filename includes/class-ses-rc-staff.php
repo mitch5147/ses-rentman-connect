@@ -327,6 +327,9 @@ class SES_RC_Staff {
 		if ( $order->get_date_created() ) {
 			$rows['Booked on'] = wp_date( 'D j M Y, g:ia', $order->get_date_created()->getTimestamp() );
 		}
+		if ( '' !== SES_RC_Source::of_order( $order ) ) {
+			$rows[ SES_RC_Source::LABEL ] = SES_RC_Source::of_order( $order );
+		}
 		$html = '';
 		foreach ( $rows as $label => $value ) {
 			$html .= '<div class="l"><span>' . esc_html( $label ) . '</span><b class="v">' . esc_html( $value ) . '</b></div>';

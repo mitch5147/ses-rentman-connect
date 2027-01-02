@@ -1,4 +1,4 @@
-/* Visitor numbers for Google Analytics. What is counted, and what is never sent: see class-ses-rc-stats.php. */
+/* Visitor numbers for Google Analytics, Facebook and Microsoft Clarity. What is counted, and what is never sent: see class-ses-rc-stats.php. */
 ( function ( page ) {
 	if ( ! page ) {
 		return;
@@ -68,7 +68,10 @@
 		}
 		sent.push( [ name, data ] );
 		if ( page.live && ! off ) {
-			gtag( 'event', name, data );
+			if ( page.id ) {
+				gtag( 'event', name, data );
+			}
+			facebook( name, data );
 		}
 	};
 	window.sesStats = { sent, sealed, off, live: page.live };
@@ -80,6 +83,80 @@
 	};
 	window.sesStats.about = about;
 
+	// Europe, the UK and Switzerland need a yes first, and we don't ask. Google works out the country itself.
+	let zone = '';
+	try {
+		zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+	} catch ( e ) {} // Too old to say.
+	const europe = /^(Europe\/|Atlantic\/(Azores|Canary|Faroe|Madeira|Reykjavik)|Asia\/(Nicosia|Famagusta)|Arctic\/|GB|Eire|Portugal|Poland|Iceland)/.test( zone );
+
+	// Facebook gets a picture request for each step. Its own script, which can read the page, is never loaded.
+	const FACEBOOK = {
+		view_item: 'ViewContent',
+		add_to_cart: 'AddToCart',
+		begin_checkout: 'InitiateCheckout',
+		add_payment_info: 'AddPaymentInfo',
+		purchase: 'Purchase',
+		generate_lead: 'Lead',
+		sign_up: 'CompleteRegistration',
+		phone_click: 'Contact',
+		email_click: 'Contact',
+	};
+	const cookie = ( name ) => document.cookie.split( '; ' ).find( ( part ) => part.startsWith( name + '=' ) )?.slice( name.length + 1 ) || '';
+	const remember = ( name, value ) => {
+		document.cookie = name + '=' + value + '; path=/; max-age=7776000; SameSite=Lax; domain=' + location.hostname.replace( /^www\./, '' );
+		return value;
+	};
+	let told = 0;
+	const tell = ( event, details = {} ) => {
+		const click = new URLSearchParams( location.search ).get( 'fbclid' ) || '';
+		const from = /^[\w-]{10,500}$/.test( click ) && ! cookie( '_fbc' ).endsWith( '.' + click ) ? remember( '_fbc', 'fb.1.' + Date.now() + '.' + click ) : cookie( '_fbc' );
+		const query = new URLSearchParams( {
+			id: page.pixel,
+			ev: event,
+			dl: about.page_location,
+			rl: about.page_referrer,
+			if: 'false',
+			ts: Date.now() + told++,
+			fbp: cookie( '_fbp' ) || remember( '_fbp', 'fb.1.' + Date.now() + '.' + Math.floor( 1e9 + Math.random() * 9e9 ) ),
+		} );
+		if ( from ) {
+			query.set( 'fbc', from );
+		}
+		Object.keys( details ).forEach( ( key ) => query.set( 'cd[' + key + ']', details[ key ] ) );
+		const picture = new Image( 1, 1 );
+		picture.referrerPolicy = 'origin';
+		picture.src = 'https://www.facebook.com/tr/?' + query;
+	};
+	const facebook = ( name, data = {} ) => {
+		if ( ! page.pixel || europe || ! FACEBOOK[ name ] ) {
+			return;
+		}
+		tell( FACEBOOK[ name ], data.items ? {
+			value: data.value,
+			currency: data.currency,
+			content_type: 'product',
+			content_ids: JSON.stringify( data.items.map( ( item ) => item.item_id ) ),
+			num_items: data.items.reduce( ( sum, item ) => sum + item.quantity, 0 ),
+		} : {} );
+	};
+	if ( page.live && ! off && page.pixel && ! europe ) {
+		tell( 'PageView' );
+		if ( term ) {
+			tell( 'Search', { search_string: safe( term ) } );
+		}
+	}
+
+	// Clarity films the page, so never one with a form, and never a signed-in customer (then there is no ID here).
+	if ( page.live && ! off && page.clarity && ! sealed ) {
+		window.clarity = window.clarity || function () {
+			// eslint-disable-next-line prefer-rest-params
+			( window.clarity.q = window.clarity.q || [] ).push( arguments );
+		};
+		window.clarity( 'consentv2', { ad_Storage: 'denied', analytics_Storage: europe ? 'denied' : 'granted' } );
+		document.head.append( Object.assign( document.createElement( 'script' ), { async: true, src: 'https://www.clarity.ms/tag/' + page.clarity } ) );
+	}
+
 	const start = ( win ) => {
 		google = win.dataLayer = win.dataLayer || [];
 		waiting.splice( 0 ).forEach( ( args ) => google.push( args ) );
@@ -88,7 +165,7 @@
 		script.src = 'https://www.googletagmanager.com/gtag/js?id=' + page.id;
 		win.document.head.append( script );
 	};
-	if ( page.live && ! off ) {
+	if ( page.live && ! off && page.id ) {
 		const no = { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied' };
 		gtag( 'consent', 'default', { ...no, analytics_storage: 'granted' } );
 		// Europe, the UK and Switzerland need a yes first, and we don't ask, so no cookies there.

@@ -165,6 +165,7 @@ class SES_RC_Email {
 			'Contact'         => implode( ' &nbsp; ', array_filter( array( $link( 'tel:', $order->get_billing_phone() ), $link( 'mailto:', $order->get_billing_email() ) ) ) ),
 			'Billing address' => str_replace( '<br/>', ', ', WC()->countries->get_formatted_address( $address ) ),
 			'Customer\'s note' => nl2br( esc_html( $order->get_customer_note() ) ),
+			SES_RC_Source::LABEL => esc_html( SES_RC_Source::of_order( $order ) ),
 			'Done by'         => esc_html( self::$by ),
 		);
 		$html = '';
