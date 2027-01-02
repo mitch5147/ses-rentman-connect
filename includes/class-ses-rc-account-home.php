@@ -39,6 +39,8 @@ class SES_RC_Account_Home {
 			return;
 		}
 		add_filter( 'woocommerce_account_menu_items', array( $this, 'tabs' ), 20 );
+		add_filter( 'wp_nav_menu_objects', array( $this, 'menu_log_out' ), 20, 2 );
+		add_filter( 'render_block_woocommerce/checkout', array( $this, 'signed_in_as' ), 20 ); // Above the card note.
 		add_filter( 'woocommerce_endpoint_orders_title', static fn() => 'My bookings' );
 		add_filter( 'woocommerce_endpoint_view-order_title', static fn() => 'Your booking' );
 		add_filter( 'woocommerce_endpoint_edit-address_title', static fn() => 'Address' );
@@ -83,6 +85,53 @@ class SES_RC_Account_Home {
 			}
 		}
 		return $items;
+	}
+
+	/**
+	 * "Log out" in the site's menu, for people who are signed in: its own line in the phone menu, and
+	 * under "My account" on a computer, where the row of links is already full.
+	 */
+	public function menu_log_out( $items, $args ) {
+		$where = $args->theme_location ?? '';
+		if ( ! is_user_logged_in() || ! in_array( $where, array( 'primary', 'mobile' ), true ) ) {
+			return $items;
+		}
+		$page = wc_get_page_id( 'myaccount' );
+		foreach ( $items as $i => $item ) {
+			if ( 'page' !== $item->object || (int) $item->object_id !== $page ) {
+				continue;
+			}
+			$out                   = clone $item;
+			$out->ID               = 0;
+			$out->db_id            = PHP_INT_MAX; // Not a saved menu item, so it can't be another one's parent.
+			$out->title            = 'Log out';
+			$out->url              = wc_logout_url();
+			$out->object           = 'custom';
+			$out->type             = 'custom';
+			$out->object_id        = 0;
+			$out->current          = false;
+			$out->classes          = array( 'menu-item', 'ses-log-out' );
+			$out->menu_item_parent = $item->menu_item_parent;
+			if ( 'primary' === $where && ! $item->menu_item_parent ) {
+				$item->classes[]       = 'menu-item-has-children';
+				$out->menu_item_parent = (string) $item->db_id;
+			}
+			array_splice( $items, (int) array_search( $i, array_keys( $items ), true ) + 1, 0, array( $out ) );
+			break;
+		}
+		return $items;
+	}
+
+	/** At checkout: whose account this is, and the way out of it. */
+	public function signed_in_as( $html ) {
+		if ( ! is_user_logged_in() || ! WC()->cart || WC()->cart->is_empty() ) {
+			return $html;
+		}
+		return sprintf(
+			'<p class="ses-signed-in" style="margin:0 0 18px;overflow-wrap:anywhere">Signed in as <strong>%s</strong>. Not you? <a href="%s" style="display:inline-block;padding:8px 0">Log out</a></p>',
+			esc_html( wp_get_current_user()->user_email ),
+			esc_url( wc_logout_url() )
+		) . $html;
 	}
 
 	/** The theme's "My account" banner is hidden, so each tab gets its own heading. */
