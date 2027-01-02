@@ -30,6 +30,8 @@ Install: download `ses-rentman-connect.zip` from the latest release, then Plugin
 
 `includes/class-ses-rc-ai.php` helps ChatGPT, Claude, Google's AI answers and others read the site. It corrects Rank Math's structured data (services instead of articles by "admin", gear hired by the day instead of sold new, no price for items on request) and adds our contact details, services, hire categories and how hiring works to WooCommerce's `/llms.txt`. An item or category without a description gets one for search results from its own name and price.
 
+It also fixes WooCommerce's AI shopping answers (UCP): they search with the customers' words above, say the price is for a day's hire, and leave out items on request, which WooCommerce shows as $0.
+
 Service descriptions come from each page's Excerpt. The phone, email, address, social pages and list of makers are at the top of the file. WooCommerce > Settings > AI tools shows what AI shopping tools still miss.
 
 ## Accounts before booking

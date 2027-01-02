@@ -45,6 +45,7 @@ class SES_RC_Ai {
 		add_filter( 'rank_math/json_ld', array( $this, 'structured_data' ), 120 ); // After Rank Math has joined its parts up (99).
 		add_filter( 'rank_math/frontend/description', array( $this, 'describe' ), 100 );
 		add_filter( 'woocommerce_llms_txt_agentic_section', array( $this, 'llms_txt' ) );
+		add_filter( 'rest_post_dispatch', array( $this, 'shopping_answers' ), 20, 3 );
 	}
 
 	/* ---------- Structured data ---------- */
@@ -337,6 +338,59 @@ class SES_RC_Ai {
 		$lines[] = '- Not sure what you need? Call or send an enquiry and we will suggest what suits the event.';
 
 		return implode( "\n", $lines ) . "\n\n" . $section;
+	}
+
+	/* ---------- WooCommerce's answers to AI shopping assistants (UCP) ---------- */
+
+	/**
+	 * They only carry an amount, so $132 reads as the price to buy and a price on request reads as free.
+	 * Say it's a day's hire, and leave items on request out of search results: their pages explain the price.
+	 */
+	public function shopping_answers( $response, $server, $request ) {
+		if ( ! $response instanceof WP_REST_Response || ! $request instanceof WP_REST_Request || 0 !== strpos( $request->get_route(), '/wc/ucp/v1/catalog/' ) ) {
+			return $response;
+		}
+		$data = $response->get_data();
+		if ( ! is_array( $data ) ) {
+			return $response;
+		}
+		if ( isset( $data['products'] ) && is_array( $data['products'] ) ) {
+			$searching = str_ends_with( $request->get_route(), '/search' );
+			$kept      = array();
+			foreach ( $data['products'] as $item ) {
+				$product = wc_get_product( (int) ( $item['id'] ?? 0 ) );
+				if ( ! $searching || ! $product || 'request' !== SES_RC_Shop::mode( $product ) ) {
+					$kept[] = self::say_hire( $item, $product );
+				}
+			}
+			$data['products'] = $kept;
+			$response->set_data( $data );
+		} elseif ( isset( $data['product'] ) && is_array( $data['product'] ) ) {
+			$data['product'] = self::say_hire( $data['product'], wc_get_product( (int) ( $data['product']['id'] ?? 0 ) ) );
+			$response->set_data( $data );
+		}
+		return $response;
+	}
+
+	private static function say_hire( array $item, $product ): array {
+		if ( ! $product instanceof WC_Product ) {
+			return $item;
+		}
+		$note = 'request' === SES_RC_Shop::mode( $product )
+			? 'For hire, not for sale. Price on request, it is not free: call ' . self::PHONE . '.'
+			: 'For hire, not for sale. The price is for one day' . self::gst_words() . '.';
+		$add  = static function ( array $part ) use ( $note ): array {
+			$part['description']['plain'] = trim( $note . "\n" . ( $part['description']['plain'] ?? '' ) );
+			if ( isset( $part['description']['html'] ) ) {
+				$part['description']['html'] = '<p>' . esc_html( $note ) . '</p>' . $part['description']['html'];
+			}
+			return $part;
+		};
+		$item = $add( $item );
+		foreach ( (array) ( $item['variants'] ?? array() ) as $i => $variant ) {
+			$item['variants'][ $i ] = $add( $variant );
+		}
+		return $item;
 	}
 
 	/* ---------- Small helpers ---------- */

@@ -94,6 +94,7 @@ class SES_RC_Words {
 	);
 
 	public function register(): void {
+		add_action( 'pre_get_posts', array( $this, 'outside_search' ) );
 		add_filter( 'posts_search', array( $this, 'search' ), 20, 2 );
 		add_filter( 'posts_search_orderby', array( $this, 'order' ), 20, 2 );
 	}
@@ -171,6 +172,24 @@ class SES_RC_Words {
 			&& ! is_admin()
 			&& '' !== trim( (string) $query->get( 's' ) )
 			&& array( 'product' ) === array_values( (array) $query->get( 'post_type' ) );
+	}
+
+	/**
+	 * AI shopping assistants and apps search through WooCommerce's Store API, which only looks for the exact
+	 * text in a name or SKU: "PA speakers" found nothing. Send it through the same search as our search box.
+	 */
+	public function outside_search( $query ): void {
+		$text = $query->get( 'search' );
+		if ( ! is_string( $text ) || '' === trim( $text ) || '' !== (string) $query->get( 's' )
+			|| array( 'product' ) !== array_values( (array) $query->get( 'post_type' ) )
+			|| ! defined( 'REST_REQUEST' ) || ! REST_REQUEST || wc_get_product_id_by_sku( trim( $text ) ) ) {
+			return;
+		}
+		$query->set( 's', $text );
+		$query->set( 'search', '' );
+		if ( in_array( strtok( (string) $query->get( 'orderby' ), ' ' ), array( '', 'date' ), true ) ) {
+			$query->set( 'orderby', 'relevance' ); // Best match first, not newest.
+		}
 	}
 
 	/** SQL that is true when a product's name, text or category has one of the phrases. */
