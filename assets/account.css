@@ -77,6 +77,8 @@
 .ses-account .woocommerce-orders-table .button{background:none;color:#231F20;padding:0;font-size:17px;text-decoration:underline;box-shadow:none}
 .ses-account .woocommerce-orders-table .button:hover{background:none;color:#087a38}
 @media(max-width:767px){
+/* All the tabs show at once, so Log out isn't hidden off the side. */
+.ses-account .woocommerce-MyAccount-navigation ul{flex-wrap:wrap;overflow:visible}
 .ses-account .ses-hello{flex-direction:column}
 .ses-hello>div{align-self:auto}
 .ses-hello .ses-photo{width:100%;flex:none;min-height:0;height:180px}
