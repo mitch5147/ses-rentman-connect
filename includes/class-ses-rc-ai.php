@@ -335,6 +335,10 @@ class SES_RC_Ai {
 		$lines[] = '- Add items to the cart, then pick the hire dates and give the event address at checkout.';
 		$lines[] = '- Being listed does not mean an item is free on a date. We check that before the booking is confirmed.';
 		$lines[] = '- Pick up from Marrickville, or ask for delivery at checkout. Delivery costs extra.';
+		$answers = self::live_page( 'hire-questions' );
+		if ( $answers ) {
+			$lines[] = '- [' . self::plain( get_the_title( $answers ) ) . '](' . get_permalink( $answers ) . '): ' . self::plain( $answers->post_excerpt );
+		}
 		$lines[] = '- Not sure what you need? Call or send an enquiry and we will suggest what suits the event.';
 
 		return implode( "\n", $lines ) . "\n\n" . $section;
