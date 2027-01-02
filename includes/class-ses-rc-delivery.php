@@ -52,7 +52,7 @@ class SES_RC_Delivery {
 		$fields  = array(
 			self::FIELD_HOW   => array( 'Pickup or delivery', true, $options( array( 'pickup' => 'I\'ll pick up and return the gear', 'delivery' => 'Please deliver and collect the gear' ) ) ),
 			self::FIELD_TIME  => array( 'Preferred time on the first day', true, $options( self::times() ) ),
-			self::FIELD_NAME  => array( 'Contact on the day, if it\'s not you', false, null ),
+			self::FIELD_NAME  => array( 'Other contact on the day', false, null ),
 			self::FIELD_PHONE => array( 'Their mobile number', false, null ),
 		);
 		foreach ( $fields as $id => list( $label, $required, $list ) ) {

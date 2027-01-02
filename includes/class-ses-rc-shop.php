@@ -134,6 +134,7 @@ class SES_RC_Shop {
 			. '.wc-block-cart .wc-block-cart-item__remove-link::after{content:"Remove"}.wc-block-cart .wc-block-cart-item__remove-link svg{flex:none;fill:currentColor;width:20px;height:20px}'
 			. '.ses-clear-list{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:16px 0}.ses-clear-list button{padding:9px 14px;border-radius:4px;border:1px solid #888;background:#fff!important;color:#222!important;font-size:15px;cursor:pointer;box-shadow:none}.ses-clear-list .ses-clear-yes{background:#b32d2e!important;border-color:#b32d2e;color:#fff!important}'
 			. '.ses-delivery-note{box-sizing:border-box;width:100%;flex:0 0 100%;margin-top:12px;padding:12px 16px;background:#fdf1c9;border-left:4px solid #e3cb6b;color:#231F20}.ses-delivery-note[hidden]{display:none}'
+			. '.wc-block-checkout .wc-block-components-checkbox:has(input[id$=ses-terms]){margin-top:16px}'
 			. '.ses-terms-link{display:inline-block;margin:4px 0 0 36px;font-size:15px!important;color:#231F20;text-decoration:underline}'
 			. '.ses-on-request .wc-block-components-product-price,.ses-on-request .wc-block-cart-item__total,.ses-on-request .wc-block-components-order-summary-item__total-price,'
 			. '.wc-block-components-order-summary-item.ses-on-request>.screen-reader-text,'

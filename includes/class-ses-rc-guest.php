@@ -65,7 +65,7 @@ class SES_RC_Guest {
 		add_filter( 'woocommerce_checkout_registration_required', array( $this, 'registration_required' ), 30 );
 
 		// Same details as an account.
-		add_action( 'woocommerce_init', array( $this, 'register_abn_field' ) );
+		add_action( 'woocommerce_init', array( $this, 'register_abn_field' ), 25 ); // After the address and delivery.
 		add_action( 'woocommerce_validate_additional_field', array( $this, 'validate_abn' ), 10, 3 );
 		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( $this, 'check_phone' ) );
 
