@@ -149,7 +149,11 @@ class SES_RC_Staff {
 			$booking = $yes ? array( 'grn', 'Confirmed' ) : array( 'blu', 'To check' );
 		}
 
-		if ( ! $card ) {
+		$money = $order->get_meta( SES_RC_My_Details::META_MONEY );
+		$short = $card ? 0.0 : round( (float) $order->get_total() - (float) ( $money[2] ?? 0 ), 2 ); // Not in our bank yet, as far as staff told us.
+		if ( ! $card && ! $closed && 'cancelled' !== $state && $yes ) {
+			$payment = $short <= 0 ? array( 'grn', 'Money received' ) : array( 'amb', $money ? self::money( $short ) . ' more to come' : 'Money not in yet' );
+		} elseif ( ! $card ) {
 			$payment = array( 'gry', SES_RC_Guest::pays_by_bank( $order ) ? 'Bank transfer' : 'On account' );
 		} elseif ( $closed ) {
 			$payment = array( 'gry', $given > 0 ? self::money( $given ) . ' refunded' : 'Nothing to pay' );
@@ -164,7 +168,7 @@ class SES_RC_Staff {
 		} elseif ( $paid ) {
 			$payment = array( 'grn', 'Paid' );
 		} elseif ( $link ) {
-			$payment = array( 'gry', 'Pay link sent' );
+			$payment = array( 'amb', 'Pay link not paid' );
 		} elseif ( $until ) {
 			$payment = $until > time() ? array( 'gry', 'Card held' ) : array( 'amb', 'Hold ran out' );
 		} else {
@@ -192,6 +196,33 @@ class SES_RC_Staff {
 		}
 		if ( $wait && in_array( $state, array( 'confirmed', 'skipped' ), true ) ) {
 			$need( 2, 'red', 'Not charged', 'The job is going ahead in Rentman, but the customer hasn\'t paid.', 'confirm' );
+		}
+		// Reasons the gear must stay here. Shown on the booking from the start, and at the top of the list when the hire is close.
+		$today = new DateTimeImmutable( 'today', wp_timezone() );
+		$stop  = array();
+		if ( ! $closed && 'cancelled' !== $state && ! $over && ! $order->get_meta( SES_RC_My_Details::META_BACK ) ) {
+			if ( ! $yes ) {
+				$stop['booking'] = 'The booking isn\'t confirmed.';
+			}
+			if ( $card && ! $paid ) {
+				$stop['pay'] = 'The customer hasn\'t paid.';
+			} elseif ( $owed > 0 ) {
+				$stop['pay'] = self::money( $owed ) . ' is still to be paid.';
+			} elseif ( $short > 0 ) {
+				$stop['pay'] = $money ? 'Another ' . self::money( $short ) . ' has to arrive in our bank.' : 'Nobody has marked the money as received.';
+			}
+			if ( ! $order->get_meta( SES_RC_My_Details::META_ID ) ) {
+				$stop['id'] = 'Nobody has checked their ID.';
+			}
+			if ( $order->get_meta( SES_RC_My_Details::META_FLAG ) ) {
+				$stop['flag'] = 'There\'s a dispute or police report on it.';
+			}
+		}
+		$days = $hire['start'] ? (int) $today->diff( $hire['start'] )->format( '%r%a' ) : 99;
+		// ID is checked when they collect, so on its own it only shows on the day.
+		$hold = $yes && $stop && ( $days <= 0 || ( $days <= 1 && array_diff_key( $stop, array( 'id' => 1 ) ) ) );
+		if ( $hold ) {
+			$need( 1, 'red', 'Don\'t hand over', implode( ' ', $stop ), isset( $stop['pay'] ) ? ( $short > 0 ? 'money' : ( $owed > 0 ? 'extra' : 'confirm' ) ) : ( isset( $stop['id'] ) ? 'idcheck' : '' ) );
 		}
 		if ( 'zero' === $state && ! $closed ) {
 			$need( 2, 'amb', 'No price in Rentman', 'The job is confirmed but its total is $0.', 'rentman' );
@@ -234,7 +265,20 @@ class SES_RC_Staff {
 			'link'    => $link,
 			'charge'  => $order->has_status( 'on-hold' ) && $until > time() && (float) $order->get_total() <= (float) $order->get_meta( SES_RC_Guest::META_HOLD_SUM ),
 			'todo'    => $todo,
+			'stop'    => $stop,
+			'hold'    => $hold,
+			'money'   => ! $card && $yes && ! $closed && 'cancelled' !== $state ? $short : 0.0,
 		);
+	}
+
+	/** The first thing on a booking: may the gear leave? */
+	private static function handover( array $b ): string {
+		if ( $b['closed'] || $b['over'] || $b['order']->get_meta( SES_RC_My_Details::META_BACK ) ) {
+			return '';
+		}
+		return $b['stop']
+			? '<div class="say red" role="status"><b>Don\'t hand over the gear yet.</b><ul><li>' . implode( '</li><li>', array_map( 'esc_html', $b['stop'] ) ) . '</li></ul></div>'
+			: '<p class="say grn" role="status"><b>OK to hand over.</b> It\'s confirmed, paid for, and their ID is checked.</p>';
 	}
 
 	private static function day( int $time ): string {
@@ -431,14 +475,15 @@ class SES_RC_Staff {
 		$started = $b['start'] && $b['start'] <= new DateTimeImmutable( 'today', wp_timezone() );
 		$settled = ! $b['open'] && abs( $b['owed'] ) < 0.01;
 		$steps   = array(
-			'idcheck' => ! $b['closed'] && ! $back && ! $order->get_meta( SES_RC_My_Details::META_ID ) ? array( 'Record ID check', 'Did the name and face match?', 'Look at their ID, then hand it back. Don\'t copy it, photograph it or write down its number.', 'ID check recorded.' ) : null,
+			'money'   => $b['money'] > 0 ? array( 'Mark money received', 'Is ' . self::money( $order->get_total() ) . ' from ' . $b['who'] . ' in our bank account?', 'Look in the bank account itself. A receipt or screenshot from the customer can be faked. Press yes too if accounts has agreed in writing they can pay later.', 'Marked as received.' ) : null,
+			'idcheck' => ! $b['closed'] && ! $back && ! $order->get_meta( SES_RC_My_Details::META_ID ) ? array( 'Record ID check', 'Do the face, the name and the card match?', 'Look at their photo ID and, if they paid by card, that card. The names must match the booking. If anything doesn\'t match, go back and keep the gear. Give both back to them. Don\'t copy them, photograph them or write down any numbers.', 'ID check recorded.' ) : null,
 			'back'    => ! $b['closed'] && ! $back && $started && $settled ? array( 'Mark gear back and paid', 'Is all of ' . $b['who'] . '\'s gear back and paid for?', 'After this, the customer can delete their details.', 'Marked as back and paid.' ) : null,
 			'flag'    => ! $flagged && ! $erased ? array( 'Mark a dispute or police report', 'Mark a dispute or police report on this booking?', 'The customer can\'t delete their details until someone clears it. They see "we still need to sort something out with you", not the reason.', 'Marked. Their details can\'t be deleted for now.' ) : null,
 			'unflag'  => $flagged ? array( 'Clear the dispute or report', 'Is this all sorted?', 'After this, the customer can delete their details once the gear is back and paid for.', 'Cleared.' ) : null,
 			'forget'  => $b['guest'] && ! $erased && '' === SES_RC_My_Details::wait_reason( $order ) ? array( 'Delete this guest\'s details', 'Delete ' . $b['who'] . '\'s details?', 'Do this only when the guest asks. It covers every guest booking with the same email, and you can\'t undo it. Name, gear and payments stay.', 'Details deleted. Accounts has been emailed to clear them in Rentman.' ) : null,
 		);
 		$step    = $steps[ $do ] ?? null;
-		return $step ? array( 'button' => $step[0], 'ask' => $step[1], 'text' => $step[2], 'sum' => 0.0, 'done' => $step[3] ) : null;
+		return $step ? array( 'button' => $step[0], 'ask' => $step[1], 'text' => $step[2], 'sum' => 'money' === $do ? (float) $order->get_total() : 0.0, 'done' => $step[3] ) : null;
 	}
 
 	/** "Sam, 15 Jan 2027, 9:10am" */
@@ -478,6 +523,11 @@ class SES_RC_Staff {
 		$keys = array( 'idcheck' => SES_RC_My_Details::META_ID, 'back' => SES_RC_My_Details::META_BACK, 'flag' => SES_RC_My_Details::META_FLAG );
 		if ( isset( $keys[ $do ] ) ) {
 			$order->update_meta_data( $keys[ $do ], array( wp_get_current_user()->display_name, time() ) );
+			$order->save();
+			return '';
+		}
+		if ( 'money' === $do ) {
+			$order->update_meta_data( SES_RC_My_Details::META_MONEY, array( wp_get_current_user()->display_name, time(), (float) $order->get_total() ) );
 			$order->save();
 			return '';
 		}
@@ -606,7 +656,7 @@ class SES_RC_Staff {
 			$html .= '<div class="box"><div class="r u hd"><span>Hire date</span><span>Customer</span><span>Gear</span><span class="m">Total</span><span>Booking</span><span>Payment</span></div>';
 			foreach ( $list as $b ) {
 				$html .= '<a class="r u" href="' . esc_url( self::url( $b['order'] ) ) . '"><b>' . esc_html( self::dates( $b ) ) . '</b><span class="name">' . esc_html( $b['who'] ) . '</span><span class="s">' . esc_html( self::gear( $b['order'] ) )
-					. '</span><span class="m">' . esc_html( self::money( $b['order']->get_total() ) ) . '</span><span>' . self::pill( $b['booking'] ) . '</span><span class="pay">' . self::pill( $b['payment'] ) . '</span>' . self::ids( $b ) . '</a>';
+					. '</span><span class="m">' . esc_html( self::money( $b['order']->get_total() ) ) . '</span><span>' . self::pill( $b['hold'] ? array( 'red', 'Don\'t hand over' ) : $b['booking'] ) . '</span><span class="pay">' . self::pill( $b['payment'] ) . '</span>' . self::ids( $b ) . '</a>';
 			}
 			$html .= '</div>';
 		}
@@ -630,8 +680,8 @@ class SES_RC_Staff {
 		}
 		$b    = self::look( $order );
 		$html = '<p class="back"><a href="' . esc_url( self::url() ) . '">All bookings</a></p><div class="one"><h1>' . esc_html( $b['who'] ) . '</h1><p class="s">'
-			. esc_html( implode( ', ', array_filter( array( self::dates( $b ), $b['venue'] ) ) ) ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' · <a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '" target="_blank" rel="noopener">Open map pin</a>' : '' ) . '</p>' . self::delivery( $order ) . '<p class="pills">' . self::pill( $b['booking'] ) . ' ' . self::pill( $b['payment'] ) . '</p>';
-		if ( $b['todo'] && 'New booking' !== $b['todo']['label'] ) {
+			. esc_html( implode( ', ', array_filter( array( self::dates( $b ), $b['venue'] ) ) ) ) . ( '' !== SES_RC_Places::map_link( $order ) ? ' · <a href="' . esc_url( SES_RC_Places::map_link( $order ) ) . '" target="_blank" rel="noopener">Open map pin</a>' : '' ) . '</p>' . self::delivery( $order ) . '<p class="pills">' . self::pill( $b['booking'] ) . ' ' . self::pill( $b['payment'] ) . '</p>' . self::handover( $b );
+		if ( $b['todo'] && ! in_array( $b['todo']['label'], array( 'New booking', 'Don\'t hand over' ), true ) ) {
 			$html .= '<p class="say ' . esc_attr( $b['todo']['colour'] ) . '"><b>' . esc_html( $b['todo']['label'] ) . '.</b> ' . esc_html( $b['todo']['text'] ) . '</p>';
 		}
 
@@ -669,11 +719,11 @@ class SES_RC_Staff {
 			. ( '' !== $order->get_customer_note() ? '<div class="l"><span>' . nl2br( esc_html( $order->get_customer_note() ) ) . '</span></div>' : '' ) . '</div>';
 
 		$desk = '';
-		foreach ( array( 'ID checked' => SES_RC_My_Details::META_ID, 'Gear back and paid' => SES_RC_My_Details::META_BACK, 'Dispute or police report' => SES_RC_My_Details::META_FLAG ) as $label => $key ) {
+		foreach ( array( 'Money received' => SES_RC_My_Details::META_MONEY, 'ID checked' => SES_RC_My_Details::META_ID, 'Gear back and paid' => SES_RC_My_Details::META_BACK, 'Dispute or police report' => SES_RC_My_Details::META_FLAG ) as $label => $key ) {
 			$stamp = self::stamp( $order, $key );
 			$desk .= '' !== $stamp ? '<div class="l"><span>' . esc_html( $label ) . '</span><span class="s">' . esc_html( $stamp ) . '</span></div>' : '';
 		}
-		foreach ( array( 'idcheck', 'back', 'unflag', 'flag', 'forget' ) as $do ) {
+		foreach ( array( 'money', 'idcheck', 'back', 'unflag', 'flag', 'forget' ) as $do ) {
 			$desk .= $this->ask_button( $do, $b, false );
 		}
 		$html .= '' !== $desk ? '<h2>At the desk</h2><div class="c">' . $desk . '</div>' : '';
@@ -769,7 +819,7 @@ main{max-width:1240px;margin:0 auto;padding:28px 32px 48px}h1{font-size:26px;lin
 .name{font-weight:600;color:inherit;text-decoration:none;overflow-wrap:anywhere}a.name:hover{text-decoration:underline}.s{color:#62656d;font-size:14.5px}.m{text-align:right;font-weight:600}.hd{color:#62656d;font-size:14px;padding-top:10px;padding-bottom:10px;background:#fafbfc}.hd .m{font-weight:400}
 .p{display:inline-block;padding:4px 11px;border-radius:99px;font-size:14px;font-weight:600;white-space:nowrap}.red{background:#fde4e1;color:#a11d12}.amb{background:#fff0cc;color:#7a4a00}.blu{background:#fde7f1;color:#231f20}.grn{background:#dcf5e5;color:#05662d}.gry{background:#eceef1;color:#4a4d55}
 .btn{display:block;width:100%;text-align:center;border-radius:8px;padding:10px 12px;font-family:inherit;font-size:15px;font-weight:600;line-height:1.4;border:1.5px solid #231f20;color:#231f20;background:#fff;text-decoration:none;cursor:pointer}.go{background:#231f20;color:#fff}.btn:disabled{opacity:.5}
-.say{border-radius:10px;padding:12px 16px;margin:0 0 20px}.back{margin:0 0 16px}.one{max-width:640px}.pills{margin:12px 0 18px}.c{padding:10px 18px;margin-bottom:16px}.c .btn{margin:12px 0}.one h2{margin-top:28px}
+.say{border-radius:10px;padding:12px 16px;margin:0 0 20px}.say ul{margin:6px 0 0;padding-left:20px}.back{margin:0 0 16px}.one{max-width:640px}.pills{margin:12px 0 18px}.c{padding:10px 18px;margin-bottom:16px}.c .btn{margin:12px 0}.one h2{margin-top:28px}
 .l{display:flex;justify-content:space-between;gap:16px;align-items:center;padding:10px 0;border-top:1px solid #e9ebef;overflow-wrap:anywhere}.l:first-child{border:0}.h{display:block}summary{cursor:pointer;font-weight:600;padding:6px 0;color:#231f20}
 .veil{position:fixed;inset:0;background:#15161ab0}.sure{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100vw - 32px));background:#fff;border-radius:16px;padding:26px 24px}.sure .s{font-size:16px;margin:10px 0}.sure .btn{padding:14px;margin-top:10px}.sum{display:flex;align-items:center;gap:8px;font-size:24px;font-weight:600;margin:16px 0 8px}.sum input{width:100%;font:inherit;padding:8px 12px;border:1.5px solid #8a8d96;border-radius:8px}.sum input:focus-visible{outline:3px solid #0ba14b;outline-offset:2px}
 .sign{max-width:400px;margin:24px auto;background:#fff;border:1px solid #dcdfe5;border-radius:12px;padding:26px 24px}.sign p{margin-top:16px}.sign label{display:block}.sign input[type=text],.sign input[type=password]{width:100%;font:inherit;padding:10px 12px;border:1px solid #8a8d96;border-radius:8px;margin-top:4px}.sign input[type=submit]{width:100%;font-family:inherit;font-size:16px;font-weight:600;line-height:1.4;padding:12px;border:0;border-radius:8px;background:#231f20;color:#fff;cursor:pointer}

@@ -44,7 +44,7 @@ class SES_RC_Guest {
 	const META_EXTRA_FOR = '_ses_extra_for';    // On a small extra order: the booking it belongs to.
 	const META_LINK_SUM  = '_ses_link_amount';  // Total in the last pay link we emailed.
 
-	const BANK_NEXT = 'NEXT STEP: make the invoice in Rentman and email it to the customer, with our bank details on it.';
+	const BANK_NEXT = 'NEXT STEP: make the invoice in Rentman and email it to the customer, with our bank details on it. When the money is in our account, press "Mark money received" on the staff bookings page. No gear goes out before then.';
 
 	const HOOK_REMIND = 'ses_rc_hold_reminder';
 	const HOOK_ENDED  = 'ses_rc_hold_ended';

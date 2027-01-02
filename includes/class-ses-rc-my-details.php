@@ -26,6 +26,7 @@ class SES_RC_My_Details {
 	const META_BACK    = '_ses_gear_back';  // array( who, when ). Gear returned and paid for.
 	const META_FLAG    = '_ses_dispute';    // array( who, when ). Dispute or police report.
 	const META_ID      = '_ses_id_checked'; // array( who, when ). Never anything from the ID itself.
+	const META_MONEY   = '_ses_money_in';   // array( who, when, booking total then ). Bank transfer arrived, or accounts gave credit.
 	const META_ERASED  = '_ses_erased';     // Unix time the contact details came off this booking.
 	const USER_KEEP    = 'ses_keep_details';    // Unix time they chose "Keep".
 	const USER_REMOVED = 'ses_removed_details'; // They took details off on purpose, so don't ask until they book.
