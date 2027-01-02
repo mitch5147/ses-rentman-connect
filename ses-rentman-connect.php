@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       SES Rentman Connect
  * Description:       Connects the Sydney Event Services shop to Rentman: product sync into WooCommerce and hire requests into Rentman (test mode by default).
- * Version:           0.7.5
+ * Version:           0.30.2
  * Requires at least: 6.4
  * Requires PHP:      8.0
  * Author:            Sydney Event Services
@@ -19,15 +19,33 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SES_RC_VERSION', '0.7.5' );
+define( 'SES_RC_VERSION', '0.30.2' );
 define( 'SES_RC_DIR', plugin_dir_path( __FILE__ ) );
 
 require_once SES_RC_DIR . 'includes/class-ses-rc-settings.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-token.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-api.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-words.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-sync.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-shop.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-email.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-accounts.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-account-home.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-my-details.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-signin.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-signin-admin.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-requests.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-guest.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-thanks.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-wallets.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-places.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-delivery.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-terms.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-watch.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-job-info.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-invoice-check.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-staff.php';
+require_once SES_RC_DIR . 'includes/class-ses-rc-stats.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-admin.php';
 require_once SES_RC_DIR . 'includes/class-ses-rc-updater.php';
 
@@ -56,12 +74,33 @@ add_action(
 		if ( class_exists( 'WooCommerce' ) ) {
 			$sync = new SES_RC_Sync( $api );
 			$sync->register();
+			( new SES_RC_Words() )->register();
 			( new SES_RC_Shop() )->register();
-			( new SES_RC_Requests( $api ) )->register();
+			( new SES_RC_Email() )->register();
+			( new SES_RC_Accounts() )->register();
+			( new SES_RC_Account_Home() )->register();
+			( new SES_RC_My_Details() )->register();
+			( new SES_RC_Signin() )->register();
+			$requests = new SES_RC_Requests( $api );
+			$requests->register();
+			$guest = new SES_RC_Guest( $requests );
+			$guest->register();
+			$job_info = new SES_RC_Job_Info( $api );
+			$job_info->register();
+			( new SES_RC_Invoice_Check( $job_info ) )->register();
+			( new SES_RC_Staff( $guest, $job_info ) )->register();
+			( new SES_RC_Thanks() )->register();
+			( new SES_RC_Wallets() )->register();
+			( new SES_RC_Places() )->register();
+			( new SES_RC_Delivery() )->register();
+			( new SES_RC_Terms() )->register();
+			( new SES_RC_Watch( $api ) )->register();
+			( new SES_RC_Stats() )->register();
 		}
 
 		if ( is_admin() ) {
 			( new SES_RC_Admin( $api, $sync ) )->register();
+			( new SES_RC_Signin_Admin() )->register();
 		}
 
 		( new SES_RC_Updater( (string) SES_RC_UPDATE_REPO, __FILE__ ) )->register();

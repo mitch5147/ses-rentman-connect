@@ -39,9 +39,7 @@ class SES_RC_Token {
 		if ( '' === $token || ! self::crypto_ok() ) {
 			return false;
 		}
-		$nonce  = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
-		$cipher = sodium_crypto_secretbox( $token, $nonce, self::key() );
-		$value  = 'v1:' . base64_encode( $nonce . $cipher ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
+		$value = self::encrypt( $token );
 		delete_option( self::OPTION );
 		return add_option( self::OPTION, $value, '', false ); // Not autoloaded.
 	}
@@ -55,7 +53,17 @@ class SES_RC_Token {
 	}
 
 	private static function stored(): string {
-		$value = get_option( self::OPTION, '' );
+		return self::decrypt( get_option( self::OPTION, '' ) );
+	}
+
+	/** Encrypts a secret for storing in an option. Check crypto_ok() first. */
+	public static function encrypt( string $secret ): string {
+		$nonce = random_bytes( SODIUM_CRYPTO_SECRETBOX_NONCEBYTES );
+		return 'v1:' . base64_encode( $nonce . sodium_crypto_secretbox( $secret, $nonce, self::key() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
+	}
+
+	/** "" if there is nothing stored, or the site's salts changed: the secret must then be pasted again. */
+	public static function decrypt( $value ): string {
 		if ( ! is_string( $value ) || ! str_starts_with( $value, 'v1:' ) || ! self::crypto_ok() ) {
 			return '';
 		}
@@ -68,7 +76,6 @@ class SES_RC_Token {
 			substr( $raw, 0, SODIUM_CRYPTO_SECRETBOX_NONCEBYTES ),
 			self::key()
 		);
-		// False if the site's salts changed: the token must then be pasted again.
 		return false === $plain ? '' : $plain;
 	}
 

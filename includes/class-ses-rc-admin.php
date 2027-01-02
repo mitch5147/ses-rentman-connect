@@ -156,7 +156,7 @@ class SES_RC_Admin {
 					<p><span style="color:#0BA14B;font-weight:600;">&#10003; Token saved.</span> For security it is never shown again. Paste a new one below to replace it.</p>
 				<?php else : ?>
 					<p><span style="color:#b32d2e;font-weight:600;">&#10007; No token yet.</span> In Rentman, go to Configuration &gt; Integrations &gt; API, create a token with these permissions, then paste it here:
-					Equipment (read), Generic (read), Files (read), Requests (read and write), and Financial prices.</p>
+					Equipment (read), Generic (read), Files (read), Requests (read and write), Projects (read), Project equipment (read), Finance documents (read), and Financial prices.</p>
 				<?php endif; ?>
 				<?php if ( ! SES_RC_Token::crypto_ok() ) : ?>
 					<div class="notice notice-error inline"><p>This server's PHP has no sodium encryption, so the token can't be stored here. Add it to wp-config.php instead.</p></div>
@@ -294,6 +294,36 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="ses_accounts_email">Accounts emails to</label></th>
+						<td>
+							<input name="accounts_email" id="ses_accounts_email" type="email" class="regular-text" value="<?php echo esc_attr( $settings['accounts_email'] ); ?>" placeholder="<?php echo esc_attr( SES_RC_Settings::notify_email() ); ?>">
+							<p class="description">Gets the morning list of confirmed bookings with no invoice, and the steps for clearing a deleted customer in Rentman. Leave empty to use the address above.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_bank_from">Bank transfer from</label></th>
+						<td>
+							$ <input name="bank_from" id="ses_bank_from" type="number" min="0" step="1" class="small-text" style="width:7em" value="<?php echo esc_attr( $settings['bank_from'] ); ?>">
+							<p class="description">Customers with an account can choose bank transfer when their booking comes to this much or more, with GST. Put 0 to take cards only.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">Delivery prices</th>
+						<td>
+							<p>Local: $ <input name="delivery_local" aria-label="Local delivery, each way" type="number" min="0" step="0.01" style="width:7em" value="<?php echo esc_attr( $settings['delivery_local'] ); ?>"> each way, within <input name="delivery_km" aria-label="Local distance in km" type="number" min="0" step="0.5" style="width:5em" value="<?php echo esc_attr( $settings['delivery_km'] ); ?>"> km of the warehouse</p>
+							<p>Sydney CBD: $ <input name="delivery_cbd" aria-label="Sydney CBD delivery, each way" type="number" min="0" step="0.01" style="width:7em" value="<?php echo esc_attr( $settings['delivery_cbd'] ); ?>"> each way, for postcodes <input name="delivery_cbd_codes" aria-label="Sydney CBD postcodes" type="text" style="width:12em" value="<?php echo esc_attr( $settings['delivery_cbd_codes'] ); ?>"></p>
+							<p>Only when the gear comes to $ <input name="delivery_max" aria-label="Most gear per day for a delivery price" type="number" min="0" step="1" style="width:7em" value="<?php echo esc_attr( $settings['delivery_max'] ); ?>"> or less for one day, with GST</p>
+							<p class="description">Before GST. Customers see both ways together, with GST. Bigger orders, other areas, stairs and lifts say "we'll confirm the price". Put 0 as a price to always say that.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_ga_id">Google Analytics</label></th>
+						<td>
+							<input name="ga_id" id="ses_ga_id" type="text" class="regular-text" value="<?php echo esc_attr( $settings['ga_id'] ); ?>" placeholder="G-XXXXXXXXXX">
+							<p class="description"><?php echo '' === SES_RC_Stats::id() ? 'Off: no ID saved.' : ( SES_RC_Stats::counts_here() ? '<strong style="color:#0BA14B;">On:</strong> visits are being counted.' : 'Ready. Nothing is counted on this address. It starts by itself on ' . esc_html( SES_RC_Stats::HOST ) . '.' ); ?> Staff who are signed in aren't counted. To leave out another phone or computer, open <code><?php echo esc_html( home_url( '/?ses-stats=off' ) ); ?></code> on it once.</p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row">Send requests to Rentman</th>
 						<td>
 							<label><input name="live_requests" type="checkbox" value="1" <?php checked( 1, (int) $settings['live_requests'] ); ?>>
@@ -301,9 +331,60 @@ class SES_RC_Admin {
 							<p class="description"><?php echo SES_RC_Settings::live() ? '<strong style="color:#b32d2e;">LIVE: requests go into your real Rentman account.</strong>' : '<strong style="color:#0BA14B;">Test mode:</strong> requests are saved on the order only (see the &ldquo;Rentman request&rdquo; box on each order). Nothing is sent to Rentman.'; ?></p>
 						</td>
 					</tr>
+					<tr>
+						<th scope="row">Follow Rentman jobs</th>
+						<td>
+							<label><input name="watch_rentman" type="checkbox" value="1" <?php checked( 1, (int) $settings['watch_rentman'] ); ?>>
+							Confirm, update and cancel website bookings from their Rentman job</label>
+							<p class="description">When the job reaches a confirmed status, the order is changed to match the job (gear, crew, transport, total + GST) and the customer's card is charged. Changes after that are emailed to you with a link to the order. Needs a token with Projects (read) and Project equipment (read). Checks every 15 minutes, and straight away when Rentman's webhook is set up.</p>
+							<?php
+							$last = get_option( SES_RC_Watch::LAST_OPTION );
+							if ( is_array( $last ) && ! empty( $last['at'] ) ) {
+								echo '<p class="description">Last check: ' . esc_html( wp_date( 'j M Y g:ia', (int) $last['at'] ) ) . ', ' . (int) $last['checked'] . ' booking(s).' . ( ! empty( $last['error'] ) ? ' <strong style="color:#b32d2e;">Problem: ' . esc_html( $last['error'] ) . '</strong>' : '' ) . '</p>';
+							}
+							?>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row">Rentman statuses</th>
+						<td>
+							<p><label>Confirmed: <input name="confirm_statuses" type="text" class="regular-text" value="<?php echo esc_attr( $settings['confirm_statuses'] ); ?>"></label></p>
+							<p><label>Past confirmed: <input name="later_statuses" type="text" class="regular-text" value="<?php echo esc_attr( $settings['later_statuses'] ); ?>"></label></p>
+							<p><label>Cancelled: <input name="cancel_statuses" type="text" class="regular-text" value="<?php echo esc_attr( $settings['cancel_statuses'] ); ?>"></label></p>
+							<p class="description">Status names exactly as in Rentman, comma separated. Any other status (Inquiry, Draft, Pending&hellip;) does nothing. A job that reaches &ldquo;past confirmed&rdquo; without being confirmed is emailed to you and not charged.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_job_url">Staff bookings page</label></th>
+						<td>
+							<p>Staff open: <a href="<?php echo esc_url( SES_RC_Staff::url() ); ?>"><?php echo esc_html( SES_RC_Staff::url() ); ?></a></p>
+							<input name="job_url" id="ses_job_url" type="text" class="large-text" value="<?php echo esc_attr( (string) get_option( SES_RC_Staff::JOB_URL, '' ) ); ?>" placeholder="Open any job in Rentman and paste its web address">
+							<p class="description">Used for the page's Rentman buttons. To add someone: Users &rarr; Add New, role &ldquo;Booking staff&rdquo;. They see this page only, and can send pay links and refunds.</p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="ses_webhook_token">Rentman webhook</label></th>
+						<td>
+							<p>URL to paste in Rentman (Configuration &rarr; Integrations &rarr; Webhooks): <code><?php echo esc_html( SES_RC_Watch::webhook_url() ); ?></code></p>
+							<input name="webhook_token" id="ses_webhook_token" type="password" class="regular-text" value="" autocomplete="off" placeholder="<?php echo '' !== SES_RC_Watch::webhook_token() ? 'Saved (paste a new one to replace)' : 'Paste the token Rentman shows'; ?>">
+							<p class="description">Rentman signs every webhook with this token, so the website ignores anything that didn't come from your Rentman. Stored encrypted and never shown.</p>
+							<?php
+							$hook_last = get_option( SES_RC_Watch::HOOK_LAST );
+							if ( is_array( $hook_last ) && ! empty( $hook_last['at'] ) ) {
+								$when = esc_html( wp_date( 'j M Y g:i:sa', (int) $hook_last['at'] ) );
+								echo $hook_last['ok']
+									? '<p style="color:#0BA14B;"><strong>&#10004; Last webhook from Rentman: ' . $when . '</strong> (' . esc_html( trim( $hook_last['event'] . ' ' . $hook_last['type'] ) ) . '). Working.</p>'
+									: '<p style="color:#b32d2e;"><strong>&#10008; A webhook arrived ' . $when . ' but its signature did not match.</strong> Paste the token from Rentman again and save.</p>';
+							} else {
+								echo '<p class="description"><strong>No webhook received yet.</strong> To test: change anything small in Rentman (e.g. a project or request note), wait a minute, then reload this page.</p>';
+							}
+							?>
+						</td>
+					</tr>
 				</table>
 				<?php submit_button( 'Save settings' ); ?>
 			</form>
+			<?php SES_RC_Places::settings_box(); ?>
 		</div>
 		<?php
 	}
@@ -386,6 +467,9 @@ class SES_RC_Admin {
 			'Generic (read), for categories'  => '/folders?limit=1&fields=id',
 			'Files (read), for photos'        => '/files?limit=1&fields=id',
 			'Requests (read)'                 => '/projectrequests?limit=1&fields=id',
+			'Projects (read), for following Rentman jobs'          => '/statuses?limit=1&fields=id',
+			'Project equipment (read), for following Rentman jobs' => '/projectequipment?limit=1&fields=id',
+			'Finance documents (read), for invoice numbers on the staff page' => '/invoices?limit=1&fields=id',
 		);
 		$missing = array();
 		foreach ( $checks as $label => $path ) {

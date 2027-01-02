@@ -32,6 +32,7 @@ class SES_RC_Sync {
 	const STATUS_OPTION  = 'ses_rc_sync_status';
 	const FOLDERS_OPTION = 'ses_rc_sync_folders';         // Rentman folder id => array( name, parent id ).
 	const TERM_FOLDER    = '_ses_rentman_folder';         // product_cat term meta: the Rentman folder id it came from.
+	const FACTORS_OPTION = 'ses_rc_sync_factors';         // Rentman hire-length factors: group id => list of array( from, to, factor ). Read only.
 
 	// Product meta keys (shared with the hand-loaded products).
 	const META_ID            = '_ses_rentman_id';
@@ -39,6 +40,7 @@ class SES_RC_Sync {
 	const META_MODE_RENTMAN  = '_ses_rentman_pricing_mode';  // From Rentman's custom field.
 	const META_IMAGE_REF     = '_ses_rentman_image';
 	const META_SYNCED_AT     = '_ses_rentman_synced_at';
+	const META_FACTOR_GROUP  = '_ses_rentman_factor_group';  // Rentman factor group id (hire-length discount table), "" if none.
 	const META_KEEP          = '_ses_keep_content';          // "yes" = keep website name, category, descriptions, SEO text and photo.
 	const PREVIEW_OPTION     = 'ses_rc_sync_preview';
 	const FIRST_DONE_OPTION  = 'ses_rc_first_sync_done';     // Set by the first "Sync now". Automatic 6-hourly runs only start after it.
@@ -61,6 +63,7 @@ class SES_RC_Sync {
 		'folder',
 		'image',
 		'custom',
+		'factor_group',
 	);
 
 	private SES_RC_API $api;
@@ -268,6 +271,10 @@ class SES_RC_Sync {
 
 		$folders = $this->load_folders();
 		update_option( self::FOLDERS_OPTION, $folders, false );
+		$factors = $this->load_factors();
+		if ( null !== $factors ) { // Keep the last good table if Rentman didn't answer.
+			update_option( self::FACTORS_OPTION, $factors, false );
+		}
 		$in_shop = array_values( array_filter( $records, fn( $r ) => self::is_shop_item( $r ) && ! $this->in_skipped_folder( $r, $folders ) ) );
 
 		if ( $in_shop && ! array_key_exists( 'price', $in_shop[0] ) ) {
@@ -428,7 +435,7 @@ class SES_RC_Sync {
 
 		$keep = ! $created && 'yes' === (string) $product->get_meta( self::META_KEEP );
 		if ( ! $keep ) {
-			$product->set_name( '' !== $name ? $name : 'Rentman item ' . $rentman_id );
+			$product->set_name( '' !== $name ? SES_RC_Words::correct( $name ) : 'Rentman item ' . $rentman_id );
 		}
 		$product->set_status( 'publish' );
 		$product->set_catalog_visibility( 'visible' );
@@ -445,10 +452,10 @@ class SES_RC_Sync {
 		$short = (string) ( $record['shop_description_short'] ?? '' );
 		// Empty Rentman text never blanks the website text.
 		if ( ! $keep && '' !== trim( wp_strip_all_tags( $long ) ) ) {
-			$product->set_description( wp_kses_post( $long ) );
+			$product->set_description( SES_RC_Words::correct( wp_kses_post( $long ) ) );
 		}
 		if ( ! $keep && '' !== trim( wp_strip_all_tags( $short ) ) ) {
-			$product->set_short_description( wp_kses_post( $short ) );
+			$product->set_short_description( SES_RC_Words::correct( wp_kses_post( $short ) ) );
 		}
 
 		if ( '' !== $code ) {
@@ -470,9 +477,13 @@ class SES_RC_Sync {
 
 		$product->update_meta_data( self::META_ID, (string) $rentman_id );
 		$product->update_meta_data( self::META_MODE_RENTMAN, $this->pricing_mode_from_rentman( $record ) );
+		if ( array_key_exists( 'factor_group', $record ) ) {
+			$group = (int) SES_RC_API::ref_id( $record['factor_group'] );
+			$product->update_meta_data( self::META_FACTOR_GROUP, $group > 0 ? (string) $group : '' );
+		}
 		if ( ! $keep ) {
 			foreach ( array( 'shop_seo_title' => '_ses_seo_title', 'shop_seo_keyword' => '_ses_seo_keyword', 'shop_seo_description' => '_ses_seo_description' ) as $field => $meta ) {
-				$value = sanitize_textarea_field( (string) ( $record[ $field ] ?? '' ) );
+				$value = SES_RC_Words::correct( sanitize_textarea_field( (string) ( $record[ $field ] ?? '' ) ) );
 				if ( '' !== $value ) {
 					$product->update_meta_data( $meta, $value );
 				}
@@ -661,6 +672,57 @@ class SES_RC_Sync {
 			}
 		}
 		return $tree;
+	}
+
+	/**
+	 * Rentman hire-length factors (GET /factors, scope v1equipment:read), grouped by factor group:
+	 * group id => list of array( 'from' => days, 'to' => days, 'factor' => float ). Null if Rentman didn't answer.
+	 */
+	private function load_factors(): ?array {
+		$list = $this->api->get_all( 'factors', array( 'id', 'from_days', 'to_days', 'factor', 'factor_group' ) );
+		if ( is_wp_error( $list ) ) {
+			return null;
+		}
+		$groups = array();
+		foreach ( $list as $row ) {
+			$group  = (int) SES_RC_API::ref_id( $row['factor_group'] ?? null );
+			$factor = str_replace( ',', '.', trim( (string) ( $row['factor'] ?? '' ) ) );
+			if ( $group <= 0 || ! is_numeric( $factor ) ) {
+				continue;
+			}
+			$groups[ $group ][] = array(
+				'from'   => (int) ( $row['from_days'] ?? 0 ),
+				'to'     => (int) ( $row['to_days'] ?? 0 ),
+				'factor' => (float) $factor,
+			);
+		}
+		foreach ( $groups as &$rows ) {
+			usort( $rows, static fn( $a, $b ) => $a['from'] <=> $b['from'] );
+		}
+		return $groups;
+	}
+
+	/**
+	 * Rentman's price factor for hiring $product for $days days: day price x factor = hire price.
+	 * Null when the product has no factor group, the table hasn't been read yet, or no row covers $days.
+	 * A row with to_days of 0 or less is taken as open-ended.
+	 */
+	public static function hire_factor( WC_Product $product, int $days ): ?float {
+		$group = (int) $product->get_meta( self::META_FACTOR_GROUP );
+		if ( $group <= 0 || $days < 1 ) {
+			return null;
+		}
+		$table = get_option( self::FACTORS_OPTION );
+		if ( ! is_array( $table ) || empty( $table[ $group ] ) ) {
+			return null;
+		}
+		$found = null;
+		foreach ( $table[ $group ] as $row ) {
+			if ( $days >= $row['from'] && ( $row['to'] <= 0 || $days <= $row['to'] ) ) {
+				$found = (float) $row['factor']; // Rows are sorted by from_days, so the most specific match wins.
+			}
+		}
+		return $found;
 	}
 
 	/** Folder ids from the top level down to $folder_id. */

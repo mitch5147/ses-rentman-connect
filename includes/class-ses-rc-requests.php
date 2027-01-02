@@ -43,6 +43,9 @@ class SES_RC_Requests {
 		if ( ! $order instanceof WC_Order || $order->get_meta( '_ses_rc_queued' ) ) {
 			return;
 		}
+		if ( SES_RC_Guest::awaits_card( $order ) ) {
+			return; // Sent once the card is held, so a declined card never becomes a request.
+		}
 		$order->update_meta_data( '_ses_rc_queued', '1' );
 		$order->save();
 
@@ -71,7 +74,9 @@ class SES_RC_Requests {
 		$who     = '' !== $company ? $company : trim( $first . ' ' . $last );
 
 		$lines  = array();
-		$remark = array( 'Website hire request #' . $order->get_order_number() );
+		$total  = 0.0; // Ex GST: Rentman's "Proposed price" on the request.
+		$days   = (int) $start->diff( $end )->days + 1;
+		$remark = array_merge( array( 'Website hire request #' . $order->get_order_number() ), SES_RC_Delivery::remark( $order ) );
 
 		foreach ( $order->get_items() as $item ) {
 			/** @var WC_Order_Item_Product $item */
@@ -90,21 +95,46 @@ class SES_RC_Requests {
 				$on_request ? ' - PRICE ON REQUEST / may need training' : ''
 			);
 
+			// Rentman shows quantity_total on a request line, and prices a line as unit price x quantity x factor.
+			// Without quantity_total the line showed 0, and without a factor it added nothing to the price (test 800).
+			$factor = ( $product && ! $on_request ) ? SES_RC_Guest::factor( $product, $days ) : 1.0;
+			if ( $on_request ) {
+				$unit = 0.0;
+			}
 			$line = array(
-				'name'       => $item->get_name(),
-				'quantity'   => $qty,
-				'unit_price' => $unit,
+				'name'           => $item->get_name(),
+				'quantity'       => $qty,
+				'quantity_total' => $qty,
+				'unit_price'     => $unit,
+				'factor'         => (string) $factor,
 			);
+			if ( $on_request ) {
+				$line['external_remark'] = 'Price on request / may need training';
+			}
+			$total += $unit * $qty * $factor;
 			if ( $rentman_id ) {
 				$line['linked_equipment'] = '/equipment/' . $rentman_id;
 			}
 			$lines[] = $line;
 		}
 
+		$abn = $order->get_customer_id() ? (string) get_user_meta( $order->get_customer_id(), SES_RC_Accounts::META_ABN, true ) : '';
+		if ( SES_RC_Guest::is_guest_order( $order ) ) {
+			$abn      = SES_RC_Guest::abn( $order );
+		}
+		if ( SES_RC_Guest::pays_by_card( $order ) || SES_RC_Guest::pays_by_bank( $order ) ) {
+			$remark[] = SES_RC_Guest::summary( $order );
+		}
+		if ( '' !== $abn ) {
+			$remark[] = 'ABN: ' . $abn;
+		}
 		if ( '' !== $order->get_customer_note() ) {
 			$remark[] = 'Customer notes: ' . $order->get_customer_note();
 		}
-		$remark[] = 'WooCommerce order: ' . $order->get_edit_order_url();
+		if ( '' !== SES_RC_Places::map_link( $order ) ) {
+			$remark[] = 'Map pin: ' . SES_RC_Places::map_link( $order );
+		}
+		$remark[] = 'Website booking: ' . SES_RC_Staff::url( $order );
 
 		$request = array(
 			'name'                      => sprintf( '%s Webshop Project (web #%s)', $who, $order->get_order_number() ),
@@ -113,7 +143,7 @@ class SES_RC_Requests {
 			'contact_person_lastname'   => $last,
 			'contact_person_email'      => $order->get_billing_email(),
 			'contact_phone'             => $order->get_billing_phone(),
-			'location_name'             => $hire['venue'],
+			'location_name'             => '' !== $hire['name'] ? $hire['name'] : $hire['address'],
 			'usageperiod_start'         => $start->format( DATE_ATOM ),
 			'usageperiod_end'           => $end->format( DATE_ATOM ),
 			'planperiod_start'          => $start->format( DATE_ATOM ),
@@ -122,7 +152,8 @@ class SES_RC_Requests {
 			'remark'                    => implode( "\n", $remark ),
 			'linked_contact'            => null,
 			'external_reference'        => (int) $order->get_id(),
-		);
+			'price'                     => round( $total, 2 ),
+		) + SES_RC_Places::rentman_address( $order, $hire['address'] );
 
 		return array(
 			'request' => $request,
@@ -142,7 +173,7 @@ class SES_RC_Requests {
 		if ( ! SES_RC_Settings::live() ) {
 			$order->update_meta_data( self::META_STATE, 'test' );
 			$order->add_order_note( 'Hire request received. TEST MODE: not sent to Rentman. The request that would be sent is in the "Rentman request" box.' );
-			$order->update_status( 'on-hold' );
+			$this->put_on_hold( $order );
 			$order->save();
 			$this->email( $order, 'Test hire request saved (not sent to Rentman)' );
 			return;
@@ -158,7 +189,7 @@ class SES_RC_Requests {
 				$order->update_meta_data( self::META_STATE, 'failed' );
 				$this->email( $order, 'ACTION NEEDED: hire request could not be sent to Rentman' );
 			}
-			$order->update_status( 'on-hold' );
+			$this->put_on_hold( $order );
 			$order->save();
 			return;
 		}
@@ -175,6 +206,21 @@ class SES_RC_Requests {
 			}
 		}
 
+		// Read the lines back, so a line Rentman accepted but didn't keep is noticed.
+		$saved = $this->api->get_one( '/projectrequests/' . $request_id );
+		$back  = $this->api->get( '/projectrequests/' . $request_id . '/projectrequestequipment' );
+		if ( ! is_wp_error( $back ) ) {
+			$got = array();
+			foreach ( (array) ( $back['data'] ?? array() ) as $row ) {
+				$got[] = sprintf( '%s x %s', $row['quantity_total'] ?? ( $row['quantity'] ?? '?' ), $row['name'] ?? '?' );
+			}
+			$price = ( ! is_wp_error( $saved ) && isset( $saved['price'] ) ) ? ' Proposed price in Rentman: $' . number_format( (float) $saved['price'], 2 ) . ' ex GST.' : '';
+			$order->add_order_note( 'Rentman has ' . count( $got ) . ' of ' . count( $payload['lines'] ) . ' equipment lines: ' . implode( '; ', $got ) . '.' . $price );
+			if ( count( $got ) < count( $payload['lines'] ) && ! $failed_lines ) {
+				$failed_lines[] = sprintf( 'Rentman kept %d of %d lines', count( $got ), count( $payload['lines'] ) );
+			}
+		}
+
 		if ( $failed_lines ) {
 			$order->update_meta_data( self::META_STATE, 'partial' );
 			$order->add_order_note( 'Sent to Rentman as project request #' . $request_id . ', but some equipment lines failed (all items are listed in the request remark): ' . implode( '; ', $failed_lines ) );
@@ -182,30 +228,49 @@ class SES_RC_Requests {
 			$order->update_meta_data( self::META_STATE, 'sent' );
 			$order->add_order_note( 'Sent to Rentman as project request #' . $request_id . '.' );
 		}
-		$order->update_status( 'on-hold' );
+		$this->put_on_hold( $order );
 		$order->save();
 		$this->email( $order, 'New website hire request' . ( $failed_lines ? ' (check equipment lines)' : '' ) );
 	}
 
-	private function email( WC_Order $order, string $subject ): void {
-		$hire  = SES_RC_Shop::hire_details( $order );
-		$lines = array(
-			$subject,
-			'',
-			'Order: #' . $order->get_order_number(),
-			'Customer: ' . $order->get_formatted_billing_full_name() . ' ' . $order->get_billing_company(),
-			'Email: ' . $order->get_billing_email() . '   Phone: ' . $order->get_billing_phone(),
-			'Dates: ' . ( $hire['start'] ? $hire['start']->format( 'd/m/Y' ) : '?' ) . ' to ' . ( $hire['end'] ? $hire['end']->format( 'd/m/Y' ) : '?' ),
-			'Venue: ' . $hire['venue'],
-			'',
-		);
-		foreach ( $order->get_items() as $item ) {
-			$lines[] = $item->get_quantity() . ' x ' . $item->get_name();
+	/** A card payment decides the status of its own order; the rest wait on hold. */
+	private function put_on_hold( WC_Order $order ): void {
+		if ( SES_RC_Guest::pays_by_bank( $order ) && $order->has_status( 'processing' ) ) {
+			return; // Confirmed before the request went out.
 		}
-		$lines[] = '';
-		$lines[] = $order->get_edit_order_url();
+		if ( ! SES_RC_Guest::payment_sets_status( $order ) && ! $order->has_status( array( 'cancelled', 'refunded', 'completed' ) ) ) {
+			$order->update_status( 'on-hold' );
+		}
+	}
 
-		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ) );
+	private function email( WC_Order $order, string $subject ): void {
+		$lines = array( SES_RC_Guest::is_guest_order( $order ) ? 'Guest booking, no account.' : 'This customer has an account.' );
+		$auto  = SES_RC_Watch::enabled() && SES_RC_Settings::live();
+		if ( SES_RC_Guest::pays_by_bank( $order ) ) {
+			$lines[] = 'They chose bank transfer, so no card is held.';
+			$lines[] = 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. Then make the invoice in Rentman and email it, with our bank details on it. If you can\'t do the job, set it to Cancelled.';
+		} elseif ( SES_RC_Guest::pays_by_card( $order ) ) {
+			$lines[] = $auto
+				? 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. The website then charges the Rentman total to the card, or emails a pay link if it\'s more than the amount held. If you can\'t do the job, set it to Cancelled.'
+				: 'NEXT STEP: check availability and price in Rentman, then open the booking and press Confirm or Decline. If the price changed, edit it on the order first.';
+		}
+		if ( 'delivery' === SES_RC_Delivery::how( $order ) ) {
+			$price = SES_RC_Delivery::price( $order );
+			$add   = $auto ? 'under Transport in the Rentman project before you set it to Confirmed.' : 'to the booking before you confirm.';
+			if ( $price > 0 ) {
+				$lines[0] .= ' They want delivery, and ' . html_entity_decode( wp_strip_all_tags( wc_price( $price ) ), ENT_QUOTES, 'UTF-8' ) . ' for it is in the total.' . ( $auto ? ' Add it ' . $add : '' );
+			} else {
+				// A card booking gets a pay link when delivery makes it dearer. A bank transfer has nothing to stop it.
+				$lines[0] .= ' They want delivery. ' . ( SES_RC_Guest::pays_by_card( $order ) ? 'Add the price ' . $add : 'Tell them the price and get their OK, then add it ' . $add );
+			}
+		}
+		SES_RC_Email::team( $subject, $lines, $order );
+	}
+
+	/** Team emails about an order: pressing Reply writes to the customer, not back to our own inbox. */
+	public static function reply_to_customer( WC_Order $order ): array {
+		$email = sanitize_email( $order->get_billing_email() );
+		return is_email( $email ) ? array( 'Reply-To: ' . $email ) : array();
 	}
 
 	/* ---------- Order screen box ---------- */
