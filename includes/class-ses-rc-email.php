@@ -5,6 +5,10 @@
  * It replaces WooCommerce's own email header and footer, so the shop's own emails (new account,
  * lost password, orders) match. booking() adds the booking summary for our guest emails.
  * Email programs ignore most CSS, so this is tables with inline styles on purpose.
+ *
+ * The inline styles are the paper version: dark text, small gaps, colour only in borders, because Gmail
+ * leaves backgrounds out when it prints. SCREEN turns it into the roomy version with black bands on screen.
+ * Gmail allows "@media screen" but not "@media print", so it has to be this way around.
  */
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -17,6 +21,18 @@ class SES_RC_Email {
 	const PINK  = '#E60979';
 	const GREEN = '#0BA14B';
 	const FONT  = "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;";
+
+	const SCREEN = '@media screen{'
+		. '.m-page{padding:24px 10px!important}.m-logo{padding:22px 28px 20px!important}.m-logo img{width:240px!important}'
+		. '.m-band{padding:26px 28px!important;background-color:#231F20!important}.m-band h1{font-size:28px!important;line-height:34px!important}'
+		. '.m-band h1,.m-number,.m-foot,.m-foot a,.m-foot strong{color:#ffffff!important}.m-number{margin:0 0 10px!important}'
+		. '.m-body{padding:26px 28px 30px!important;font-size:16px!important;line-height:24px!important}.m-p{margin:0 0 14px!important}'
+		. '.m-next{margin:0 0 18px!important;padding:14px 16px!important}'
+		. '.m-button{margin:6px 0 22px!important}.m-button td{background-color:#0BA14B!important}.m-button a{padding:12px 30px!important;font-size:18px!important;line-height:24px!important;color:#ffffff!important}'
+		. '.m-job{margin:0 0 18px!important}.m-job td{padding-top:10px!important;padding-bottom:10px!important;font-size:15px!important;line-height:20px!important}'
+		. '.m-steps{margin:22px 0 26px!important}.m-cell{padding-top:16px!important;padding-bottom:16px!important}.m-item{padding-top:12px!important;padding-bottom:12px!important}.m-photo{width:64px!important}.m-item img{width:64px!important;height:64px!important}.m-pin{display:block!important}.m-dot{display:none!important}.m-sums{padding:14px 18px!important}'
+		. '.m-small{margin:14px 0 0!important}.m-foot{padding:22px 28px!important;background-color:#231F20!important}.m-foot .m-dim{color:#cfcacc!important}'
+		. '}';
 
 	/** Small label above the title, and the booking number. Set only while one of our emails is built. */
 	private static array $band = array();
@@ -42,7 +58,7 @@ class SES_RC_Email {
 
 	/** WooCommerce's own emails use its colours inside the body; these win because they come last. */
 	public function styles( $css ) {
-		return $css . '@media screen and (max-width:600px){#body_content_inner{font-size:16px!important}}body{background-color:#F3F1F2;padding:0}a,.link{color:' . self::PINK . '}#body_content_inner h2,#body_content_inner h3{color:' . self::INK . '}#body_content_inner p{color:#3d383a}';
+		return $css . self::SCREEN . 'body{background-color:#F3F1F2;padding:0}a,.link{color:' . self::PINK . '}#body_content_inner h2,#body_content_inner h3{color:' . self::INK . '}#body_content_inner p{color:#3d383a}';
 	}
 
 	/**
@@ -82,8 +98,8 @@ class SES_RC_Email {
 			$next  = str_starts_with( $line, 'NEXT STEP: ' );
 			$text  = nl2br( make_clickable( esc_html( $next ? ucfirst( substr( $line, 11 ) ) : $line ) ) );
 			$html .= $next
-				? '<div style="margin:0 0 18px;padding:14px 16px;background-color:#FDF1C9;color:' . self::INK . '"><strong>Next step</strong><br>' . $text . '</div>'
-				: '<p style="margin:0 0 14px">' . $text . '</p>';
+				? '<div class="m-next" style="margin:0 0 8px;padding:6px 10px;border:1px solid #E3CB6B;background-color:#FDF1C9;color:' . self::INK . '"><strong>Next step</strong><br>' . $text . '</div>'
+				: '<p class="m-p" style="margin:0 0 6px">' . $text . '</p>';
 		}
 
 		$headers = array( 'Content-Type: text/html' );
@@ -95,7 +111,7 @@ class SES_RC_Email {
 			$job      = SES_RC_Job_Info::number( $order );
 			$subject .= ' #' . $order->get_order_number() . ( '' !== $job ? ' (Rentman project ' . $job . ')' : '' );
 			$html    .= self::button( SES_RC_Staff::url( $order ), 'Open this booking' ) . self::job( $order )
-				. self::booking( $order, SES_RC_Guest::sums( $order ), (float) $order->get_total() > 0 );
+				. self::booking( $order, self::with_gst( $order, SES_RC_Guest::sums( $order ) ), (float) $order->get_total() > 0 );
 			$headers  = array_merge( $headers, SES_RC_Requests::reply_to_customer( $order ) );
 		}
 
@@ -108,7 +124,23 @@ class SES_RC_Email {
 		return (bool) $mailer->send( '' !== $to ? $to : SES_RC_Settings::notify_email(), '[Website] ' . $subject, $message, implode( "\r\n", $headers ) . "\r\n" );
 	}
 
-	/** Which job and whose it is, for team emails. */
+	/** @param array $sums label => amount. */
+	private static function with_gst( WC_Order $order, array $sums ): array {
+		$gst = $sums && ! $order->has_status( array( 'cancelled', 'refunded' ) ) ? SES_RC_Shop::gst( $order->get_total() ) : 0;
+		return $gst > 0 ? array( 'GST (10%), included in the total' => $gst ) + $sums : $sums;
+	}
+
+	private static function paying( WC_Order $order ): string {
+		if ( SES_RC_Guest::pays_by_bank( $order ) ) {
+			return 'Bank transfer';
+		}
+		if ( SES_RC_Guest::pays_by_card( $order ) ) {
+			return $order->get_payment_method() ? $order->get_payment_method_title() : 'Pay link, once the price is set';
+		}
+		return 'On account';
+	}
+
+	/** Which job and whose it is, for team emails: everything from the checkout form that booking() doesn't show. */
 	private static function job( WC_Order $order ): string {
 		$info    = SES_RC_Job_Info::get( $order );
 		$request = (string) $order->get_meta( SES_RC_Requests::META_REQUEST_ID );
@@ -117,23 +149,30 @@ class SES_RC_Email {
 		if ( '' === $info['number'] && (int) $order->get_meta( SES_RC_Watch::META_PROJECT ) > 0 ) {
 			$project = 'Made, but Rentman didn\'t give its number. Open the booking to see it.';
 		}
+		$abn = (string) $order->get_meta( '_wc_other/' . SES_RC_Guest::FIELD_ABN );
+		if ( '' === $abn && $order->get_customer_id() ) {
+			$abn = (string) get_user_meta( $order->get_customer_id(), SES_RC_Accounts::META_ABN, true );
+		}
+		$address = $order->get_address( 'billing' );
+		unset( $address['first_name'], $address['last_name'], $address['company'] );
 		$rows = array(
 			'Rentman project' => $project,
 			'Project name'    => esc_html( $info['name'] ),
 			'Invoice'         => esc_html( (string) SES_RC_Job_Info::invoices( $order ) ),
-			'Website booking' => esc_html( $order->get_order_number() ),
-			'Customer'        => esc_html( trim( $order->get_formatted_billing_full_name() ) ),
-			'Company'         => esc_html( $order->get_billing_company() ),
-			'Phone'           => $link( 'tel:', $order->get_billing_phone() ),
-			'Email'           => $link( 'mailto:', $order->get_billing_email() ),
+			'Paying by'       => esc_html( self::paying( $order ) ),
+			'Customer'        => esc_html( implode( ', ', array_filter( array( trim( $order->get_formatted_billing_full_name() ), $order->get_billing_company() ) ) ) ),
+			'ABN'             => esc_html( $abn ),
+			'Contact'         => implode( ' &nbsp; ', array_filter( array( $link( 'tel:', $order->get_billing_phone() ), $link( 'mailto:', $order->get_billing_email() ) ) ) ),
+			'Billing address' => str_replace( '<br/>', ', ', WC()->countries->get_formatted_address( $address ) ),
+			'Customer\'s note' => nl2br( esc_html( $order->get_customer_note() ) ),
 			'Done by'         => esc_html( self::$by ),
 		);
 		$html = '';
 		foreach ( array_filter( $rows, 'strlen' ) as $label => $value ) {
 			$line  = '' === $html ? '' : 'border-top:1px solid #E4E0E2;';
-			$html .= '<tr><td width="36%" valign="top" style="' . $line . 'padding:10px 8px 10px 18px;font-size:15px;line-height:22px;color:#6b6468">' . $label . '</td><td valign="top" style="' . $line . 'padding:10px 18px 10px 8px;font-size:16px;line-height:22px;font-weight:bold;color:' . self::INK . '">' . $value . '</td></tr>';
+			$html .= '<tr><td width="30%" valign="top" style="' . $line . 'padding:1px 8px 1px 18px;font-size:14px;line-height:18px;color:#6b6468">' . $label . '</td><td valign="top" style="' . $line . 'padding:1px 18px 1px 8px;font-size:14px;line-height:18px;font-weight:bold;color:' . self::INK . '">' . $value . '</td></tr>';
 		}
-		return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E4E0E2;border-collapse:separate;margin:0 0 18px">' . $html . '</table>';
+		return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="m-job" style="border:1px solid #E4E0E2;border-collapse:separate;margin:0 0 8px">' . $html . '</table>';
 	}
 
 	/* ---------- Top and bottom ---------- */
@@ -142,38 +181,38 @@ class SES_RC_Email {
 		list( $badge, $number ) = self::$band + array( '', '' );
 		$stripe = '';
 		foreach ( array( '#36C7C5', '#36918D', '#F1DF3E', self::PINK ) as $colour ) {
-			$stripe .= '<td width="25%" height="6" bgcolor="' . $colour . '" style="background-color:' . $colour . ';height:6px;line-height:6px;font-size:0;padding:0">&nbsp;</td>';
+			$stripe .= '<td width="25%" style="border-top:6px solid ' . $colour . ';line-height:0;font-size:0;padding:0"></td>';
 		}
 		echo '<!DOCTYPE html><html lang="en"><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><title>' . esc_html( $title ) . '</title></head>'
 			. '<body bgcolor="#F3F1F2" style="margin:0;padding:0;background-color:#F3F1F2">'
-			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F1F2" style="background-color:#F3F1F2"><tr><td align="center" style="padding:24px 10px">'
+			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F3F1F2" style="background-color:#F3F1F2"><tr><td align="center" class="m-page" style="padding:6px 4px">'
 			. '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="max-width:600px;background-color:#ffffff">'
 			. '<tr><td style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' . $stripe . '</tr></table></td></tr>' // phpcs:ignore WordPress.Security.EscapeOutput -- fixed colours.
-			. '<tr><td style="padding:22px 28px 20px"><a href="' . esc_url( home_url( '/' ) ) . '" style="text-decoration:none"><img src="' . esc_url( plugins_url( 'assets/email-logo.png', SES_RC_DIR . 'ses-rentman-connect.php' ) ) . '" width="240" alt="Sydney Event Services" style="display:block;width:240px;max-width:100%;height:auto;border:0;margin:0;font-size:20px;font-weight:bold;color:' . esc_attr( self::INK ) . '"></a></td></tr>'
-			. '<tr><td bgcolor="' . esc_attr( self::INK ) . '" style="background-color:' . esc_attr( self::INK ) . ';padding:26px 28px;' . esc_attr( self::FONT ) . '">';
+			. '<tr><td class="m-logo" style="padding:5px 28px"><a href="' . esc_url( home_url( '/' ) ) . '" style="text-decoration:none"><img src="' . esc_url( plugins_url( 'assets/email-logo.png', SES_RC_DIR . 'ses-rentman-connect.php' ) ) . '" width="120" alt="Sydney Event Services" style="display:block;width:120px;max-width:100%;height:auto;border:0;margin:0;font-size:20px;font-weight:bold;color:' . esc_attr( self::INK ) . '"></a></td></tr>'
+			. '<tr><td class="m-band" style="border-top:2px solid ' . esc_attr( self::INK ) . ';padding:8px 28px 4px;' . esc_attr( self::FONT ) . '">';
 		if ( '' !== $badge || '' !== $number ) {
-			echo '<div style="font-size:14px;line-height:20px;color:#ffffff;margin:0 0 10px">'
-				. ( '' !== $badge ? '<span style="display:inline-block;background-color:#ffffff;color:' . esc_attr( self::INK ) . ';font-weight:bold;padding:3px 10px;border-radius:12px;margin-right:10px">' . esc_html( $badge ) . '</span>' : '' )
+			echo '<div class="m-number" style="font-size:14px;line-height:20px;color:' . esc_attr( self::INK ) . ';margin:0 0 4px">'
+				. ( '' !== $badge ? '<span style="display:inline-block;background-color:#ffffff;color:' . esc_attr( self::INK ) . ';font-weight:bold;padding:2px 10px;border:1px solid ' . esc_attr( self::INK ) . ';border-radius:12px;margin-right:10px">' . esc_html( $badge ) . '</span>' : '' )
 				. ( '' !== $number ? 'Booking #' . esc_html( $number ) : '' ) . '</div>';
 		}
-		echo '<h1 style="margin:0;padding:0;font-size:28px;line-height:34px;font-weight:bold;letter-spacing:0;text-align:left;text-shadow:none;color:#ffffff;background-color:' . esc_attr( self::INK ) . ';' . esc_attr( self::FONT ) . '">' . esc_html( $title ) . '</h1></td></tr>'
-			. '<tr><td id="body_content" style="padding:0"><div id="body_content_inner" style="padding:26px 28px 30px;font-size:16px;line-height:24px;text-align:left;color:#3d383a;' . esc_attr( self::FONT ) . '">';
+		echo '<h1 style="margin:0;padding:0;font-size:22px;line-height:27px;font-weight:bold;letter-spacing:0;text-align:left;text-shadow:none;color:' . esc_attr( self::INK ) . ';background-color:transparent;' . esc_attr( self::FONT ) . '">' . esc_html( $title ) . '</h1></td></tr>'
+			. '<tr><td id="body_content" style="padding:0"><div id="body_content_inner" class="m-body" style="padding:6px 28px 10px;font-size:14px;line-height:19px;text-align:left;color:#3d383a;' . esc_attr( self::FONT ) . '">';
 	}
 
 	public static function footer(): void {
 		if ( self::$team ) {
-			echo '</div></td></tr><tr><td bgcolor="' . esc_attr( self::INK ) . '" style="background-color:' . esc_attr( self::INK ) . ';padding:20px 28px;font-size:14px;line-height:22px;color:#ffffff;' . esc_attr( self::FONT ) . '">'
-				. ( ! empty( self::$band[1] ) ? '<strong style="color:#ffffff">Replying to this email writes to the customer.</strong><br>' : '' )
-				. '<span style="color:#cfcacc">Sent to our team by the website.</span></td></tr></table></td></tr></table></body></html>';
+			echo '</div></td></tr><tr><td class="m-foot" style="border-top:2px solid ' . esc_attr( self::INK ) . ';padding:6px 28px;font-size:14px;line-height:20px;color:' . esc_attr( self::INK ) . ';' . esc_attr( self::FONT ) . '">'
+				. ( ! empty( self::$band[1] ) ? '<strong>Replying to this email writes to the customer.</strong> ' : '' )
+				. '<span class="m-dim" style="color:#3d383a">Sent to our team by the website.</span></td></tr></table></td></tr></table></body></html>';
 			return;
 		}
 		$email = SES_RC_Settings::notify_email();
-		$link  = 'color:#ffffff;text-decoration:underline';
+		$link  = 'color:' . self::INK . ';text-decoration:underline';
 		echo '</div></td></tr>'
-			. '<tr><td bgcolor="' . esc_attr( self::INK ) . '" style="background-color:' . esc_attr( self::INK ) . ';padding:24px 28px;font-size:14px;line-height:22px;color:#ffffff;' . esc_attr( self::FONT ) . '">'
-			. '<strong style="font-size:16px;color:#ffffff">Questions? We\'re happy to help.</strong><br>'
-			. 'Reply to this email or call <a href="tel:+61285932889" style="' . esc_attr( $link ) . '">(02) 8593 2889</a><br><br>'
-			. '<span style="color:#cfcacc">Sydney Event Services Pty Ltd<br>ABN 19 628 920 712</span><br>'
+			. '<tr><td class="m-foot" style="border-top:2px solid ' . esc_attr( self::INK ) . ';padding:6px 28px;font-size:14px;line-height:20px;color:' . esc_attr( self::INK ) . ';' . esc_attr( self::FONT ) . '">'
+			. '<strong style="font-size:16px">Questions? We\'re happy to help.</strong><br>'
+			. 'Reply to this email or call <a href="tel:+61285932889" style="' . esc_attr( $link ) . '">(02) 8593 2889</a><br>'
+			. '<span class="m-dim" style="color:#3d383a">Sydney Event Services Pty Ltd<br>ABN 19 628 920 712</span><br>'
 			. '<a href="mailto:' . esc_attr( $email ) . '" style="' . esc_attr( $link ) . '">' . esc_html( $email ) . '</a> &nbsp;|&nbsp; '
 			. '<a href="' . esc_url( home_url( '/' ) ) . '" style="' . esc_attr( $link ) . '">' . esc_html( (string) wp_parse_url( home_url(), PHP_URL_HOST ) ) . '</a>'
 			. '</td></tr></table></td></tr></table></body></html>';
@@ -183,15 +222,15 @@ class SES_RC_Email {
 
 	/** @param string[] $lines */
 	public static function text( string $first_name, array $lines ): string {
-		$html = '<p style="margin:0 0 14px">Hi ' . esc_html( '' !== $first_name ? $first_name : 'there' ) . ',</p>';
+		$html = '<p class="m-p" style="margin:0 0 6px">Hi ' . esc_html( '' !== $first_name ? $first_name : 'there' ) . ',</p>';
 		foreach ( $lines as $line ) {
-			$html .= '<p style="margin:0 0 14px">' . esc_html( $line ) . '</p>';
+			$html .= '<p class="m-p" style="margin:0 0 6px">' . esc_html( $line ) . '</p>';
 		}
 		return $html;
 	}
 
 	public static function button( string $url, string $label ): string {
-		return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 22px"><tr><td bgcolor="' . self::GREEN . '" style="background-color:' . self::GREEN . ';border-radius:6px;padding:0"><a href="' . esc_url( $url ) . '" style="display:inline-block;padding:14px 32px;font-size:18px;line-height:24px;font-weight:bold;color:#ffffff;text-decoration:none;' . self::FONT . '">' . esc_html( $label ) . '</a></td></tr></table>';
+		return '<table role="presentation" cellpadding="0" cellspacing="0" border="0" class="m-button" style="margin:4px 0 8px"><tr><td style="border:2px solid ' . self::GREEN . ';border-radius:6px;padding:0"><a href="' . esc_url( $url ) . '" style="display:inline-block;padding:3px 16px;font-size:16px;line-height:22px;font-weight:bold;color:' . self::INK . ';text-decoration:none;' . self::FONT . '">' . esc_html( $label ) . '</a></td></tr></table>';
 	}
 
 	/** Where the booking is up to. $done = how many of the three steps are finished. */
@@ -199,9 +238,9 @@ class SES_RC_Email {
 		$html = '';
 		foreach ( array( 'Booking received', 'Gear confirmed', 'Your event' ) as $i => $label ) {
 			$colour = $i < $done ? self::GREEN : '#D9D5D7';
-			$html  .= '<td width="33%" valign="top" style="padding:0 ' . ( $i < 2 ? '6px' : '0' ) . ' 0 0"><div style="height:6px;line-height:6px;font-size:0;background-color:' . $colour . '">&nbsp;</div><div style="padding-top:8px;font-size:14px;line-height:18px;color:' . ( $i < $done ? self::INK . ';font-weight:bold' : '#6b6468' ) . '">' . ( $i < $done ? '&#10003; ' : '' ) . esc_html( $label ) . '</div></td>';
+			$html  .= '<td width="33%" valign="top" style="padding:0 ' . ( $i < 2 ? '6px' : '0' ) . ' 0 0"><div style="border-top:6px solid ' . $colour . ';padding-top:6px;font-size:14px;line-height:18px;color:' . ( $i < $done ? self::INK . ';font-weight:bold' : '#6b6468' ) . '">' . ( $i < $done ? '&#10003; ' : '' ) . esc_html( $label ) . '</div></td>';
 		}
-		return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 26px"><tr>' . $html . '</tr></table>';
+		return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="m-steps" style="margin:4px 0 8px"><tr>' . $html . '</tr></table>';
 	}
 
 	/**
@@ -218,14 +257,14 @@ class SES_RC_Email {
 
 		if ( $hire['start'] && $hire['end'] ) {
 			$days = (int) $hire['start']->diff( $hire['end'] )->days + 1;
-			$day  = static fn( string $label, $date ): string => '<td width="50%" valign="top" style="padding:16px 18px"><div style="' . $tag . '">' . $label . '</div><div style="font-size:18px;line-height:24px;font-weight:bold;color:' . self::INK . '">' . esc_html( $date->format( 'D j M Y' ) ) . '</div></td>';
+			$day  = static fn( string $label, $date ): string => '<td width="50%" valign="top" class="m-cell" style="padding:5px 18px"><div style="' . $tag . '">' . $label . '</div><div style="font-size:18px;line-height:24px;font-weight:bold;color:' . self::INK . '">' . esc_html( $date->format( 'D j M Y' ) ) . '</div></td>';
 			$html .= '<tr><td style="padding:0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>' . $day( 'Hire starts', $hire['start'] ) . $day( 'Hire ends (' . $days . ( 1 === $days ? ' day)' : ' days)' ), $hire['end'] ) . '</tr></table></td></tr>';
 		}
 		if ( '' !== $hire['venue'] ) {
 			$where = esc_html( $hire['address'] );
-			$html .= '<tr><td style="' . $line . 'padding:16px 18px"><div style="' . $tag . '">Event address</div><div style="font-size:16px;line-height:24px;color:' . self::INK . '">'
-				. ( '' !== $hire['name'] ? '<strong>' . esc_html( $hire['name'] ) . '</strong>' . ( '' !== $where ? '<br>' : '' ) : '' ) . $where . '</div>'
-				. ( '' !== $map ? '<div><a href="' . esc_url( $map ) . '" style="font-size:15px;color:' . self::PINK . '">See the pin on the map</a></div>' : '' ) . '</td></tr>';
+			$html .= '<tr><td class="m-cell" style="' . $line . 'padding:5px 18px"><div style="' . $tag . '">Event address</div><div style="font-size:16px;line-height:21px;color:' . self::INK . '">'
+				. ( '' !== $hire['name'] ? '<strong>' . esc_html( $hire['name'] ) . '</strong>' . ( '' !== $where ? '<br>' : '' ) : '' ) . $where
+				. ( '' !== $map ? '<span class="m-dot"> &middot; </span><a class="m-pin" href="' . esc_url( $map ) . '" style="font-size:15px;color:' . self::PINK . '">See the pin on the map</a>' : '' ) . '</div></td></tr>';
 		}
 
 		$rows   = '';
@@ -237,9 +276,9 @@ class SES_RC_Email {
 		$pictures = (bool) array_filter( $photos ); // No empty gap when nothing has a photo.
 		foreach ( $order->get_items() as $id => $item ) {
 			$price   = ! $prices ? '' : ( (float) $item->get_total() > 0 ? self::money( $item->get_total() ) : 'Included' );
-			$rows   .= '<tr>' . ( ! $pictures ? '' : '<td width="64" valign="middle" style="padding:12px 0 12px 18px">' . ( $photos[ $id ] ? '<img src="' . esc_url( $photos[ $id ] ) . '" width="64" height="64" alt="" style="display:block;width:64px;height:64px;border:0;margin:0">' : '&nbsp;' ) . '</td>' )
-				. '<td valign="middle" style="padding:12px 14px 12px ' . ( $pictures ? '14px' : '18px' ) . ';font-size:16px;line-height:22px;color:' . self::INK . '"><strong>' . esc_html( $item->get_name() ) . '</strong><br><span style="' . $tag . '">Quantity: ' . esc_html( $item->get_quantity() ) . '</span></td>'
-				. '<td valign="middle" align="right" style="padding:12px 18px 12px 0;font-size:16px;line-height:22px;white-space:nowrap;color:' . self::INK . '">' . esc_html( $price ) . '</td></tr>';
+			$rows   .= '<tr>' . ( ! $pictures ? '' : '<td width="44" valign="middle" class="m-item m-photo" style="padding:4px 0 4px 18px">' . ( $photos[ $id ] ? '<img src="' . esc_url( $photos[ $id ] ) . '" width="44" height="44" alt="" style="display:block;width:44px;height:44px;border:0;margin:0">' : '&nbsp;' ) . '</td>' )
+				. '<td valign="middle" class="m-item" style="padding:4px 14px 4px ' . ( $pictures ? '14px' : '18px' ) . ';font-size:16px;line-height:22px;color:' . self::INK . '"><strong>' . esc_html( $item->get_name() ) . '</strong><br><span style="' . $tag . '">Quantity: ' . esc_html( $item->get_quantity() ) . '</span></td>'
+				. '<td valign="middle" align="right" class="m-item" style="padding:4px 18px 4px 0;font-size:16px;line-height:22px;white-space:nowrap;color:' . self::INK . '">' . esc_html( $price ) . '</td></tr>';
 		}
 		if ( $prices ) {
 			foreach ( $order->get_fees() as $fee ) {
@@ -255,13 +294,13 @@ class SES_RC_Email {
 				$style = $label === $last ? 'font-size:20px;line-height:28px;font-weight:bold;color:' . self::INK : 'font-size:15px;line-height:22px;color:#3d383a';
 				$rows .= '<tr><td style="padding:3px 0;' . $style . '">' . esc_html( $label ) . '</td><td align="right" style="padding:3px 0;white-space:nowrap;' . $style . '">' . esc_html( self::money( $amount ) ) . '</td></tr>';
 			}
-			$html .= '<tr><td bgcolor="#F8F6F7" style="' . $line . 'background-color:#F8F6F7;padding:14px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' . $rows . '</table></td></tr>';
+			$html .= '<tr><td bgcolor="#F8F6F7" class="m-sums" style="' . $line . 'background-color:#F8F6F7;padding:5px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">' . $rows . '</table></td></tr>';
 		}
 		return $html . '</table>';
 	}
 
 	public static function small( string $html ): string {
-		return '<p style="margin:14px 0 0;font-size:14px;line-height:21px;color:#6b6468">' . $html . '</p>';
+		return '<p class="m-small" style="margin:5px 0 0;font-size:14px;line-height:21px;color:#6b6468">' . $html . '</p>';
 	}
 
 	private static function money( $amount ): string {
