@@ -1,6 +1,6 @@
 <?php
 /**
- * The look of every email the shop sends to customers: logo, black title band, company footer.
+ * The look of every email the website sends, to customers and to our team: logo, black title band, company footer.
  *
  * It replaces WooCommerce's own email header and footer, so the shop's own emails (new account,
  * lost password, orders) match. booking() adds the booking summary for our guest emails.
@@ -20,6 +20,12 @@ class SES_RC_Email {
 
 	/** Small label above the title, and the booking number. Set only while one of our emails is built. */
 	private static array $band = array();
+
+	/** True while a team email is built, so it gets its own footer. */
+	private static bool $team = false;
+
+	/** Staff member whose button press is running, named in the team email. */
+	public static string $by = '';
 
 	public function register(): void {
 		add_action(
@@ -53,6 +59,82 @@ class SES_RC_Email {
 		return (bool) $mailer->send( $to, $subject, $message, "Content-Type: text/html\r\nReply-To: " . SES_RC_Settings::notify_email() . "\r\n" );
 	}
 
+	/**
+	 * Email our own team, with everything needed to find the right job. Pressing Reply writes to the customer.
+	 *
+	 * @param string[] $lines   One that starts with "NEXT STEP:" is put in a box.
+	 */
+	public static function team( string $subject, array $lines, ?WC_Order $order = null ): bool {
+		$title = $subject;
+		$badge = 'For staff';
+		foreach ( array( 'ACTION NEEDED: ' => 'Action needed', 'CHECK: ' => 'Please check' ) as $start => $label ) {
+			if ( str_starts_with( $subject, $start ) ) {
+				$title = ucfirst( substr( $subject, strlen( $start ) ) );
+				$badge = $label;
+			}
+		}
+		$html = '';
+		foreach ( $lines as $line ) {
+			if ( '' === trim( $line ) ) {
+				continue;
+			}
+			$next  = str_starts_with( $line, 'NEXT STEP: ' );
+			$text  = nl2br( make_clickable( esc_html( $next ? ucfirst( substr( $line, 11 ) ) : $line ) ) );
+			$html .= $next
+				? '<div style="margin:0 0 18px;padding:14px 16px;background-color:#FDF1C9;color:' . self::INK . '"><strong>Next step</strong><br>' . $text . '</div>'
+				: '<p style="margin:0 0 14px">' . $text . '</p>';
+		}
+
+		$headers = array( 'Content-Type: text/html' );
+		if ( $order ) {
+			$order = wc_get_order( $order->get_id() ) ?: $order; // Money may have moved since the caller loaded it.
+			if ( (int) $order->get_meta( SES_RC_Watch::META_PROJECT ) > 0 && '' === SES_RC_Job_Info::number( $order ) ) {
+				( new SES_RC_Job_Info( new SES_RC_API() ) )->refresh( $order );
+			}
+			$job      = SES_RC_Job_Info::number( $order );
+			$subject .= ' #' . $order->get_order_number() . ( '' !== $job ? ' (Rentman project ' . $job . ')' : '' );
+			$html    .= self::button( SES_RC_Staff::url( $order ), 'Open this booking' ) . self::job( $order )
+				. self::booking( $order, SES_RC_Guest::sums( $order ), (float) $order->get_total() > 0 );
+			$headers  = array_merge( $headers, SES_RC_Requests::reply_to_customer( $order ) );
+		}
+
+		$mailer     = WC()->mailer();
+		self::$band = array( $badge, $order ? $order->get_order_number() : '' );
+		self::$team = true;
+		$message    = $mailer->wrap_message( $title, $html );
+		self::$team = false;
+		self::$band = array();
+		return (bool) $mailer->send( SES_RC_Settings::notify_email(), '[Website] ' . $subject, $message, implode( "\r\n", $headers ) . "\r\n" );
+	}
+
+	/** Which job and whose it is, for team emails. */
+	private static function job( WC_Order $order ): string {
+		$info    = SES_RC_Job_Info::get( $order );
+		$request = (string) $order->get_meta( SES_RC_Requests::META_REQUEST_ID );
+		$link    = static fn( string $to, string $text ): string => '' === $text ? '' : '<a href="' . esc_url( $to . $text ) . '" style="color:' . self::PINK . '">' . esc_html( $text ) . '</a>';
+		$project = '' !== $info['number'] ? esc_html( $info['number'] ) : ( '' !== $request ? 'Not made yet (request ' . esc_html( $request ) . ')' : 'Not in Rentman yet' );
+		if ( '' === $info['number'] && (int) $order->get_meta( SES_RC_Watch::META_PROJECT ) > 0 ) {
+			$project = 'Made, but Rentman didn\'t give its number. Open the booking to see it.';
+		}
+		$rows = array(
+			'Rentman project' => $project,
+			'Project name'    => esc_html( $info['name'] ),
+			'Invoice'         => esc_html( (string) SES_RC_Job_Info::invoices( $order ) ),
+			'Website booking' => esc_html( $order->get_order_number() ),
+			'Customer'        => esc_html( trim( $order->get_formatted_billing_full_name() ) ),
+			'Company'         => esc_html( $order->get_billing_company() ),
+			'Phone'           => $link( 'tel:', $order->get_billing_phone() ),
+			'Email'           => $link( 'mailto:', $order->get_billing_email() ),
+			'Done by'         => esc_html( self::$by ),
+		);
+		$html = '';
+		foreach ( array_filter( $rows, 'strlen' ) as $label => $value ) {
+			$line  = '' === $html ? '' : 'border-top:1px solid #E4E0E2;';
+			$html .= '<tr><td width="36%" valign="top" style="' . $line . 'padding:10px 8px 10px 18px;font-size:15px;line-height:22px;color:#6b6468">' . $label . '</td><td valign="top" style="' . $line . 'padding:10px 18px 10px 8px;font-size:16px;line-height:22px;font-weight:bold;color:' . self::INK . '">' . $value . '</td></tr>';
+		}
+		return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #E4E0E2;border-collapse:separate;margin:0 0 18px">' . $html . '</table>';
+	}
+
 	/* ---------- Top and bottom ---------- */
 
 	public static function header( $title ): void {
@@ -78,6 +160,12 @@ class SES_RC_Email {
 	}
 
 	public static function footer(): void {
+		if ( self::$team ) {
+			echo '</div></td></tr><tr><td bgcolor="' . esc_attr( self::INK ) . '" style="background-color:' . esc_attr( self::INK ) . ';padding:20px 28px;font-size:14px;line-height:22px;color:#ffffff;' . esc_attr( self::FONT ) . '">'
+				. ( ! empty( self::$band[1] ) ? '<strong style="color:#ffffff">Replying to this email writes to the customer.</strong><br>' : '' )
+				. '<span style="color:#cfcacc">Sent to our team by the website.</span></td></tr></table></td></tr></table></body></html>';
+			return;
+		}
 		$email = SES_RC_Settings::notify_email();
 		$link  = 'color:#ffffff;text-decoration:underline';
 		echo '</div></td></tr>'
@@ -136,7 +224,7 @@ class SES_RC_Email {
 			$where = esc_html( $hire['address'] );
 			$html .= '<tr><td style="' . $line . 'padding:16px 18px"><div style="' . $tag . '">Event address</div><div style="font-size:16px;line-height:24px;color:' . self::INK . '">'
 				. ( '' !== $hire['name'] ? '<strong>' . esc_html( $hire['name'] ) . '</strong>' . ( '' !== $where ? '<br>' : '' ) : '' ) . $where . '</div>'
-				. ( '' !== $map ? '<div><a href="' . esc_url( $map ) . '" style="font-size:15px;color:' . self::PINK . '">See your pin on the map</a></div>' : '' ) . '</td></tr>';
+				. ( '' !== $map ? '<div><a href="' . esc_url( $map ) . '" style="font-size:15px;color:' . self::PINK . '">See the pin on the map</a></div>' : '' ) . '</td></tr>';
 		}
 
 		$rows   = '';

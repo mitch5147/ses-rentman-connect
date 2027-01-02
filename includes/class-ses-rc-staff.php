@@ -106,7 +106,7 @@ class SES_RC_Staff {
 		$orders = wc_get_orders(
 			array(
 				'type'         => 'shop_order',
-				'status'       => array( 'pending', 'failed', 'on-hold', 'processing', 'completed', 'cancelled' ),
+				'status'       => array( 'pending', 'failed', 'on-hold', 'processing', 'completed', 'cancelled', 'refunded' ),
 				'date_created' => '>' . ( time() - 400 * DAY_IN_SECONDS ),
 				'limit'        => self::MAX_ORDERS,
 				'orderby'      => 'date',
@@ -152,7 +152,7 @@ class SES_RC_Staff {
 		if ( ! $guest ) {
 			$payment = array( 'gry', 'On account' );
 		} elseif ( $closed ) {
-			$payment = array( 'gry', 'Nothing to pay' );
+			$payment = array( 'gry', $given > 0 ? self::money( $given ) . ' refunded' : 'Nothing to pay' );
 		} elseif ( $decide ) {
 			$payment = array( 'amb', 'Refund to decide' );
 		} elseif ( $paid && 'cancelled' === $state ) {
@@ -495,6 +495,7 @@ class SES_RC_Staff {
 				$who = wp_get_current_user()->display_name;
 				// Written first, so there is a record even if something breaks half way.
 				$order->add_order_note( $who . ' pressed "' . $step['button'] . '" on the staff page.' );
+				SES_RC_Email::$by = $who;
 				$problem = $this->run( $do, wc_get_order( $order->get_id() ), $amount );
 				$good    = '' === $problem;
 				$text    = $good ? $step['done'] : $problem;

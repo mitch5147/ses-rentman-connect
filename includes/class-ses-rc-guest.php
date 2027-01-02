@@ -797,7 +797,41 @@ class SES_RC_Guest {
 
 	/** What can still go back to the card on this one payment. */
 	private static function left( WC_Order $order ): float {
-		return max( 0.0, round( (float) $order->get_meta( self::META_PAID ) - (float) $order->get_meta( self::META_RETURNED ) - (float) $order->get_total_refunded(), 2 ) );
+		return max( 0.0, round( (float) $order->get_meta( self::META_PAID ) - (float) $order->get_meta( self::META_RETURNED ) - self::refunded_in_woo( $order ), 2 ) );
+	}
+
+	/** Refunds staff made in WooCommerce itself. Ours are already counted in META_RETURNED. */
+	private static function refunded_in_woo( WC_Order $order ): float {
+		$sum = 0.0;
+		foreach ( $order->get_refunds() as $refund ) {
+			$sum += 'yes' === $refund->get_meta( '_ses_refund' ) ? 0.0 : (float) $refund->get_amount();
+		}
+		return $sum;
+	}
+
+	/**
+	 * Write a refund that Stripe already made into WooCommerce, so its sales reports are right.
+	 * Moves no money, sends no WooCommerce email and leaves the order's status alone.
+	 *
+	 * Only for cancelled bookings: "Refund the difference" has already lowered the order's total.
+	 */
+	private static function record_refund( WC_Order $order, float $sum, string $reason ): void {
+		$mark = static fn( $refund ) => $refund->update_meta_data( '_ses_refund', 'yes' );
+		$mute = array( 'woocommerce_email_enabled_customer_refunded_order', 'woocommerce_email_enabled_customer_partially_refunded_order' );
+		add_action( 'woocommerce_create_refund', $mark );
+		add_filter( 'woocommerce_order_fully_refunded_status', '__return_false', 99 );
+		foreach ( $mute as $hook ) {
+			add_filter( $hook, '__return_false', 99 );
+		}
+		$result = wc_create_refund( array( 'order_id' => $order->get_id(), 'amount' => wc_format_decimal( $sum, 2 ), 'reason' => $reason, 'refund_payment' => false, 'restock_items' => false ) );
+		remove_action( 'woocommerce_create_refund', $mark );
+		remove_filter( 'woocommerce_order_fully_refunded_status', '__return_false', 99 );
+		foreach ( $mute as $hook ) {
+			remove_filter( $hook, '__return_false', 99 );
+		}
+		if ( is_wp_error( $result ) ) {
+			$order->add_order_note( 'The refund went through, but WooCommerce\'s reports could not record it: ' . $result->get_error_message() );
+		}
 	}
 
 	/** Send money back on one payment, and remember it. @return string Problem to show, or '' when it worked. */
@@ -869,6 +903,7 @@ class SES_RC_Guest {
 						$done = round( $sum - $to_go, 2 );
 						return $done > 0 ? self::money( $done ) . ' was refunded, but not the other ' . self::money( $to_go ) . '. ' . $problem : $problem;
 					}
+					self::record_refund( $payment, $part, 'Booking cancelled' );
 					$to_go = round( $to_go - $part, 2 );
 				}
 				$order = wc_get_order( $order->get_id() );
@@ -885,7 +920,7 @@ class SES_RC_Guest {
 					),
 					'cancelled'
 				);
-				$this->mail_team( $order, $sum > 0 ? 'Cancelled booking refunded' : 'Cancelled booking closed, no refund', array( self::money( $sum ) . ' refunded to the guest\'s card.' ) );
+				$this->mail_team( $order, $sum > 0 ? 'Cancelled booking refunded' : 'Cancelled booking closed, no refund', array( $sum > 0 ? self::money( $sum ) . ' refunded to the guest\'s card.' : 'Nothing was refunded.', 'The guest has been emailed.' ) );
 				return '';
 			}
 		);
@@ -1037,7 +1072,8 @@ class SES_RC_Guest {
 		if ( ! isset( $steps[ $do ] ) || ! self::is_guest_order( $order ) ) {
 			return;
 		}
-		$problem = $this->{ $steps[ $do ] }( $order );
+		SES_RC_Email::$by = wp_get_current_user()->display_name;
+		$problem          = $this->{ $steps[ $do ] }( $order );
 		if ( '' !== $problem ) {
 			WC_Admin_Meta_Boxes::add_error( $problem );
 		}
@@ -1053,7 +1089,33 @@ class SES_RC_Guest {
 		return wp_date( 'D j M, g:ia', $time );
 	}
 
-	/** Plain lines about the booking, for emails and Rentman. */
+	/** The money on a booking for team emails: label => amount. The last one is shown big. */
+	public static function sums( WC_Order $order ): array {
+		$total = (float) $order->get_total();
+		if ( ! self::is_guest_order( $order ) ) {
+			return $total > 0 ? array( 'Total, on account' => $total ) : array();
+		}
+		if ( $order->get_meta( '_ses_guest_confirmed' ) ) {
+			$paid = 0.0;
+			$back = 0.0;
+			foreach ( self::payments( $order ) as $payment ) {
+				$paid += (float) $payment->get_meta( self::META_PAID );
+				$back += (float) $payment->get_meta( self::META_RETURNED ) + self::refunded_in_woo( $payment );
+			}
+			return $back > 0 ? array( 'Paid' => $paid, 'Refunded' => $back, 'Kept' => $paid - $back ) : array( 'Paid' => $paid );
+		}
+		if ( $total <= 0 ) {
+			return array();
+		}
+		if ( $order->has_status( array( 'cancelled', 'refunded' ) ) ) {
+			return array( 'Total, not charged' => $total );
+		}
+		$held = (float) $order->get_meta( self::META_HOLD_SUM );
+		$end  = (int) $order->get_meta( self::META_HOLD_END );
+		return $held > 0 && $end > time() ? array( 'Total' => $total, 'Held on their card until ' . self::when( $end ) => $held ) : array( 'Total, not paid yet' => $total );
+	}
+
+	/** Plain lines about the booking, for Rentman. */
 	public static function summary( WC_Order $order ): string {
 		$hire = SES_RC_Shop::hire_details( $order );
 		$days = $hire['start'] && $hire['end'] ? (int) $hire['start']->diff( $hire['end'] )->days + 1 : 0;
@@ -1105,9 +1167,6 @@ class SES_RC_Guest {
 	}
 
 	private function mail_team( WC_Order $order, string $subject, array $lines ): void {
-		$lines[] = '';
-		$lines[] = 'Guest: ' . $order->get_formatted_billing_full_name() . ', ' . $order->get_billing_phone() . ', ' . $order->get_billing_email();
-		$lines[] = SES_RC_Staff::url( $order );
-		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $lines ), SES_RC_Requests::reply_to_customer( $order ) );
+		SES_RC_Email::team( $subject, $lines, $order );
 	}
 }

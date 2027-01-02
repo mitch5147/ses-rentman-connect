@@ -176,7 +176,7 @@ class SES_RC_My_Details {
 		if ( $guest ) {
 			$lines = array_merge( $lines, array( '', 'They may also have booked as a guest with this email. If it\'s the same person, press "Delete this guest\'s details" here:', SES_RC_Staff::url( reset( $guest ) ) ) );
 		}
-		return wp_mail( SES_RC_Settings::notify_email(), '[Website] Clear a customer\'s details in Rentman', implode( "\n", $lines ) );
+		return SES_RC_Email::team( 'ACTION NEEDED: clear a customer\'s details in Rentman', $lines );
 	}
 
 	private static function tell_customer( string $first_name, string $email ): void {

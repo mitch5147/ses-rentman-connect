@@ -527,19 +527,6 @@ class SES_RC_Watch {
 	}
 
 	private function email( WC_Order $order, string $subject, array $lines ): void {
-		$body = array_merge(
-			$lines,
-			array(
-				'',
-				'Order #' . $order->get_order_number() . ': ' . $order->get_formatted_billing_full_name() . ' ' . $order->get_billing_company(),
-				'Rentman job: #' . self::job_number( $order ),
-				'Open the booking: ' . SES_RC_Staff::url( $order ),
-			)
-		);
-		$headers = array();
-		if ( is_email( $order->get_billing_email() ) ) {
-			$headers[] = 'Reply-To: ' . $order->get_formatted_billing_full_name() . ' <' . $order->get_billing_email() . '>';
-		}
-		wp_mail( SES_RC_Settings::notify_email(), '[Website] ' . $subject . ' #' . $order->get_order_number(), implode( "\n", $body ), $headers );
+		SES_RC_Email::team( $subject, $lines, $order );
 	}
 }
