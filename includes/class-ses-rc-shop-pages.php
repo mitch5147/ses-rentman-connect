@@ -61,7 +61,7 @@ class SES_RC_Shop_Pages {
 
 	/** Two lines of an item's short description run together in Google's text: "200 people.Model: ZLX". */
 	public function space_lines( $text ) {
-		return is_string( $text ) ? preg_replace( '/(?<=[a-z0-9)][.!?])(?=[A-Z])/', ' ', $text ) : $text;
+		return is_string( $text ) ? preg_replace( '#(</p>|<br\s*/?>)(?=\S)#i', '$1 ', $text ) : $text;
 	}
 
 	/* ---------- Stored pages ---------- */
