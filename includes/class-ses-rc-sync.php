@@ -435,7 +435,7 @@ class SES_RC_Sync {
 
 		$keep = ! $created && 'yes' === (string) $product->get_meta( self::META_KEEP );
 		if ( ! $keep ) {
-			$product->set_name( '' !== $name ? $name : 'Rentman item ' . $rentman_id );
+			$product->set_name( '' !== $name ? SES_RC_Words::correct( $name ) : 'Rentman item ' . $rentman_id );
 		}
 		$product->set_status( 'publish' );
 		$product->set_catalog_visibility( 'visible' );
@@ -452,10 +452,10 @@ class SES_RC_Sync {
 		$short = (string) ( $record['shop_description_short'] ?? '' );
 		// Empty Rentman text never blanks the website text.
 		if ( ! $keep && '' !== trim( wp_strip_all_tags( $long ) ) ) {
-			$product->set_description( wp_kses_post( $long ) );
+			$product->set_description( SES_RC_Words::correct( wp_kses_post( $long ) ) );
 		}
 		if ( ! $keep && '' !== trim( wp_strip_all_tags( $short ) ) ) {
-			$product->set_short_description( wp_kses_post( $short ) );
+			$product->set_short_description( SES_RC_Words::correct( wp_kses_post( $short ) ) );
 		}
 
 		if ( '' !== $code ) {
@@ -483,7 +483,7 @@ class SES_RC_Sync {
 		}
 		if ( ! $keep ) {
 			foreach ( array( 'shop_seo_title' => '_ses_seo_title', 'shop_seo_keyword' => '_ses_seo_keyword', 'shop_seo_description' => '_ses_seo_description' ) as $field => $meta ) {
-				$value = sanitize_textarea_field( (string) ( $record[ $field ] ?? '' ) );
+				$value = SES_RC_Words::correct( sanitize_textarea_field( (string) ( $record[ $field ] ?? '' ) ) );
 				if ( '' !== $value ) {
 					$product->update_meta_data( $meta, $value );
 				}

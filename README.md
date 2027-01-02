@@ -18,6 +18,10 @@ Token permissions needed: Equipment (read), Generic (read), Files (read), Reques
 
 Install: download `ses-rentman-connect.zip` from the latest release, then Plugins > Add New > Upload Plugin.
 
+## Shop search and spelling
+
+`includes/class-ses-rc-words.php` holds two lists. `SAME_AS` is what customers type and what our gear is called ("smoke machine" finds fog and haze machines); shop search also matches plurals and category names. `SPELLING` corrects known slips in Rentman's names and descriptions as they are synced. Rentman itself isn't changed, and products set to keep their website text are left alone.
+
 ## Accounts before booking
 
 Switch these on when setting up a site (WooCommerce > Settings > Accounts & Privacy): account creation on the My account page, and customers choosing their own password. Set the checkout block's Company field to optional, otherwise checkout clears the company name given at sign-up, and its Phone field to required.
