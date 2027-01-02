@@ -294,6 +294,13 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="ses_accounts_email">Customer deletions to</label></th>
+						<td>
+							<input name="accounts_email" id="ses_accounts_email" type="email" class="regular-text" value="<?php echo esc_attr( $settings['accounts_email'] ); ?>" placeholder="<?php echo esc_attr( SES_RC_Settings::notify_email() ); ?>">
+							<p class="description">Who clears a customer in Rentman after they delete their details. Leave empty to use the address above.</p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row">Send requests to Rentman</th>
 						<td>
 							<label><input name="live_requests" type="checkbox" value="1" <?php checked( 1, (int) $settings['live_requests'] ); ?>>

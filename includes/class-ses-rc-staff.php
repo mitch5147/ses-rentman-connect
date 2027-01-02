@@ -424,7 +424,7 @@ class SES_RC_Staff {
 			'back'    => ! $b['closed'] && ! $back && $started && $settled ? array( 'Mark gear back and paid', 'Is all of ' . $b['who'] . '\'s gear back and paid for?', 'After this, the customer can delete their details.', 'Marked as back and paid.' ) : null,
 			'flag'    => ! $flagged && ! $erased ? array( 'Mark a dispute or police report', 'Mark a dispute or police report on this booking?', 'The customer can\'t delete their details until someone clears it. They see "we still need to sort something out with you", not the reason.', 'Marked. Their details can\'t be deleted for now.' ) : null,
 			'unflag'  => $flagged ? array( 'Clear the dispute or report', 'Is this all sorted?', 'After this, the customer can delete their details once the gear is back and paid for.', 'Cleared.' ) : null,
-			'forget'  => $b['guest'] && ! $erased && '' === SES_RC_My_Details::wait_reason( $order ) ? array( 'Delete this guest\'s details', 'Delete ' . $b['who'] . '\'s details?', 'Do this only when the guest asks. It covers every guest booking with the same email, and you can\'t undo it. Name, gear and payments stay.', 'Details deleted. Check the team email for what to clear in Rentman.' ) : null,
+			'forget'  => $b['guest'] && ! $erased && '' === SES_RC_My_Details::wait_reason( $order ) ? array( 'Delete this guest\'s details', 'Delete ' . $b['who'] . '\'s details?', 'Do this only when the guest asks. It covers every guest booking with the same email, and you can\'t undo it. Name, gear and payments stay.', 'Details deleted. Accounts has been emailed to clear them in Rentman.' ) : null,
 		);
 		$step    = $steps[ $do ] ?? null;
 		return $step ? array( 'button' => $step[0], 'ask' => $step[1], 'text' => $step[2], 'sum' => 0.0, 'done' => $step[3] ) : null;

@@ -18,6 +18,8 @@ class SES_RC_Settings {
 		'live_requests' => 0,
 		// Where request copies and error alerts go. Empty = the site admin email.
 		'notify_email'  => '',
+		// Who clears a customer in Rentman after they delete their details. Empty = the address above.
+		'accounts_email' => '',
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
 		'add_gst'       => 1,
 		// Rentman folders whose items are left off the website (comma separated names, any level), e.g. goods for sale.
@@ -45,6 +47,7 @@ class SES_RC_Settings {
 			'pricing_field' => preg_replace( '/[^a-z0-9_]/', '', strtolower( (string) ( $input['pricing_field'] ?? '' ) ) ),
 			'live_requests' => empty( $input['live_requests'] ) ? 0 : 1,
 			'notify_email'  => sanitize_email( (string) ( $input['notify_email'] ?? '' ) ),
+			'accounts_email' => sanitize_email( (string) ( $input['accounts_email'] ?? '' ) ),
 			'add_gst'       => empty( $input['add_gst'] ) ? 0 : 1,
 			'skip_folders'  => implode( ', ', array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input['skip_folders'] ?? '' ) ) ) ) ) ),
 			'watch_rentman' => empty( $input['watch_rentman'] ) ? 0 : 1,
@@ -68,6 +71,11 @@ class SES_RC_Settings {
 	public static function notify_email(): string {
 		$email = (string) self::get( 'notify_email' );
 		return '' !== $email ? $email : (string) get_option( 'admin_email' );
+	}
+
+	public static function accounts_email(): string {
+		$email = (string) self::get( 'accounts_email' );
+		return '' !== $email ? $email : self::notify_email();
 	}
 
 	/** Lower-case folder names to leave off the website. */

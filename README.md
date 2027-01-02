@@ -44,7 +44,7 @@ My account > My details lets customers see, change, remove, keep or delete what 
 
 - Deleting waits while a booking is open, money is owed, or staff have marked a dispute or police report. Nothing tells the website that gear is back, so staff press "Mark gear back and paid" on the staff page.
 - It closes the account and clears contact details, event addresses, notes and the saved Rentman request from their bookings. Name, business, ABN, gear, dates, payments and the agreed hire terms stay, because companies must keep those records for 7 years. Nothing deletes them automatically after that: accounts does it by hand, once the account manager approves.
-- Rentman and Stripe keep their own copies. The team gets an email asking accounts to clear the customer in Rentman once their account manager approves. If that email can't be sent, nothing is deleted.
+- Rentman and Stripe keep their own copies. The "Customer deletions to" address in the plugin's settings gets an email to clear the customer in Rentman once their account manager approves. If that email can't be sent, nothing is deleted.
 - Guests ask by email, and staff press "Delete this guest's details" on a finished booking.
 - "Record ID check" saves only who checked and when.
 

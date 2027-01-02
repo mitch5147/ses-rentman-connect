@@ -63,8 +63,9 @@ class SES_RC_Email {
 	 * Email our own team, with everything needed to find the right job. Pressing Reply writes to the customer.
 	 *
 	 * @param string[] $lines   One that starts with "NEXT STEP:" is put in a box.
+	 * @param string   $to      Empty = the address for hire requests.
 	 */
-	public static function team( string $subject, array $lines, ?WC_Order $order = null ): bool {
+	public static function team( string $subject, array $lines, ?WC_Order $order = null, string $to = '' ): bool {
 		$title = $subject;
 		$badge = 'For staff';
 		foreach ( array( 'ACTION NEEDED: ' => 'Action needed', 'CHECK: ' => 'Please check' ) as $start => $label ) {
@@ -104,7 +105,7 @@ class SES_RC_Email {
 		$message    = $mailer->wrap_message( $title, $html );
 		self::$team = false;
 		self::$band = array();
-		return (bool) $mailer->send( SES_RC_Settings::notify_email(), '[Website] ' . $subject, $message, implode( "\r\n", $headers ) . "\r\n" );
+		return (bool) $mailer->send( '' !== $to ? $to : SES_RC_Settings::notify_email(), '[Website] ' . $subject, $message, implode( "\r\n", $headers ) . "\r\n" );
 	}
 
 	/** Which job and whose it is, for team emails. */
