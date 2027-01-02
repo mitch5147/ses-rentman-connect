@@ -3,6 +3,7 @@
  * Sends addresses from the old website (AppSys shop and Divi pages, until January 2027) to their closest new page,
  * so Google results, bookmarks and links on other sites keep working. Targets are paths, never full addresses,
  * so they work on whichever domain the site runs.
+ * Missing photos and PDFs are looked up in /old-uploads/, where the old site's files are copied.
  *
  * Products that kept their address need no line here. A page made later at an old address always wins.
  */
@@ -124,7 +125,26 @@ class SES_RC_Old_Links {
 		'uncategorised'                                        => 'shop',
 	);
 
+	/** Photos and PDFs copied from the old site, beside wp-content. Kept apart so they never replace a new file. */
+	const FILES_DIR = 'old-uploads';
+	const FILES_OK  = 'jpe?g|png|gif|webp|pdf';
+
+	/** Nothing but pictures and PDFs opens from that folder, so an old PHP file left in it can't run. */
+	const FILES_RULES = <<<'RULES'
+# Made by SES Rentman Connect. Only pictures and PDFs may open from this folder.
+Options -Indexes
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteRule \.(?:php\d?|phtml|pht|phps|phar|s?html?|cgi|pl|py|sh|htaccess)(?:\.|/|$) - [F,NC,L]
+RewriteRule !\.(?:jpe?g|png|gif|webp|pdf)$ - [F,NC,L]
+</IfModule>
+<IfModule !mod_rewrite.c>
+Require all denied
+</IfModule>
+RULES;
+
 	public function register(): void {
+		add_action( 'init', array( $this, 'make_files_folder' ) );
 		add_action( 'template_redirect', array( $this, 'redirect' ), 1 ); // Before WordPress guesses a similar address.
 	}
 
@@ -148,6 +168,13 @@ class SES_RC_Old_Links {
 		if ( '' !== $home && str_starts_with( $path, $home . '/' ) ) {
 			$path = substr( $path, strlen( $home ) + 1 );
 		}
+		$file = self::old_file( $path );
+		if ( null !== $file ) {
+			if ( wp_safe_redirect( home_url( '/' . $file ), 301, 'SES old links' ) ) {
+				exit;
+			}
+			return;
+		}
 		$target = self::target( $path );
 		if ( null === $target ) {
 			return;
@@ -158,6 +185,33 @@ class SES_RC_Old_Links {
 		}
 		if ( wp_safe_redirect( $url, 301, 'SES old links' ) ) {
 			exit;
+		}
+	}
+
+	/** Where a missing upload is among the old site's files, as an address path, or null. */
+	public static function old_file( string $path ): ?string {
+		$path = rawurldecode( $path );
+		if ( ! preg_match( '#^wp-content/uploads/((?:\d{4}|rentman)/.+\.(?:' . self::FILES_OK . '))$#iD', $path, $found )
+			|| preg_match( '#\.\.|/\.|\\\\|[\x00-\x1f]#', $found[1] ) ) {
+			return null;
+		}
+		$dir  = realpath( ABSPATH . self::FILES_DIR );
+		$file = $dir ? realpath( $dir . '/' . $found[1] ) : false;
+		if ( ! $file || ! is_file( $file ) || ! str_starts_with( $file, $dir . '/' ) || ! is_file( $dir . '/.htaccess' ) ) {
+			return null;
+		}
+		return self::FILES_DIR . '/' . implode( '/', array_map( 'rawurlencode', explode( '/', $found[1] ) ) );
+	}
+
+	/** Makes the folder with its lock in place, so the lock is there before any file is. */
+	public function make_files_folder(): void {
+		$dir = ABSPATH . self::FILES_DIR;
+		if ( is_file( $dir . '/.htaccess' ) || get_transient( 'ses_rc_old_files_tried' ) ) {
+			return;
+		}
+		set_transient( 'ses_rc_old_files_tried', 1, HOUR_IN_SECONDS ); // A folder that can't be written isn't tried on every page.
+		if ( wp_mkdir_p( $dir ) ) {
+			file_put_contents( $dir . '/.htaccess', self::FILES_RULES . "\n" ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 		}
 	}
 }
