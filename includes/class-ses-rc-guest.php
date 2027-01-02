@@ -54,6 +54,9 @@ class SES_RC_Guest {
 	/** Hire dates in the checkout request being handled right now. */
 	private static array $posted = array();
 
+	/** Shop API address being answered right now, in small letters. Each one in a batch sets it again. */
+	private static string $route = '';
+
 	public function __construct( SES_RC_Requests $requests ) {
 		$this->requests = $requests;
 	}
@@ -70,7 +73,10 @@ class SES_RC_Guest {
 		add_action( 'woocommerce_store_api_checkout_update_order_from_request', array( $this, 'check_phone' ) );
 
 		// Total for the hire dates.
+		add_filter( 'rest_pre_dispatch', array( $this, 'note_route' ), 1, 3 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'read_dates' ), 10, 3 );
+		add_action( 'woocommerce_store_api_checkout_order_processed', array( $this, 'check_days' ), 1 );
+		add_action( 'woocommerce_before_checkout_process', array( $this, 'block_checkout_only' ) );
 		add_action( 'woocommerce_init', array( $this, 'accept_dates' ) );
 		add_action( 'woocommerce_before_calculate_totals', array( $this, 'price_for_dates' ), 30 );
 		add_filter( 'woocommerce_get_item_data', array( $this, 'show_days' ), 10, 2 );
@@ -204,9 +210,43 @@ class SES_RC_Guest {
 
 	/* ---------- Total for the hire dates ---------- */
 
+	public function note_route( $result, $server, $request ) {
+		$route = strtolower( untrailingslashit( $request->get_route() ) );
+		if ( str_starts_with( $route, '/wc/store/' ) ) {
+			self::$route = $route;
+		}
+		return $result;
+	}
+
+	/** The shop API address that places a booking. WordPress accepts it in capitals too. */
+	public static function places_booking( string $route ): bool {
+		return 1 === preg_match( '~^/wc/store(/v1)?/checkout/?$~i', $route );
+	}
+
+	/** The days that were priced must be the days on the booking. Runs before any payment. */
+	public function check_days( $order ): void {
+		$hire = SES_RC_Shop::hire_details( $order );
+		if ( self::is_pay_page() || ! $hire['start'] || ! $hire['end'] ) {
+			return;
+		}
+		$dates = array( $hire['start']->format( 'Y-m-d' ), $hire['end']->format( 'Y-m-d' ) );
+		if ( ( self::current_days() ?? 1 ) !== self::days( $dates[0], $dates[1] ) ) {
+			self::$posted = array();
+			WC()->session->set( self::SESSION_DATES, $dates );
+			throw new \Automattic\WooCommerce\StoreApi\Exceptions\RouteException( 'ses_days', 'Your hire dates changed, so the total did too. Please refresh the page, check the total and try again.', 409 );
+		}
+	}
+
+	/** Dates, prices and card holds only work on the block checkout page, so WooCommerce's older way in is closed while that page is used. */
+	public function block_checkout_only(): void {
+		if ( WC_Blocks_Utils::has_block_in_page( wc_get_page_id( 'checkout' ), 'woocommerce/checkout' ) ) {
+			throw new Exception( 'Please book on the checkout page.' );
+		}
+	}
+
 	public function read_dates( $result, $server, $request ) {
 		$fields = $request['additional_fields'] ?? null;
-		if ( preg_match( '~^/wc/store(/v1)?/checkout$~', $request->get_route() ) && is_array( $fields ) && isset( $fields[ SES_RC_Shop::FIELD_START ], $fields[ SES_RC_Shop::FIELD_END ] ) ) {
+		if ( self::places_booking( $request->get_route() ) && is_array( $fields ) && isset( $fields[ SES_RC_Shop::FIELD_START ], $fields[ SES_RC_Shop::FIELD_END ] ) ) {
 			self::$posted = array( (string) $fields[ SES_RC_Shop::FIELD_START ], (string) $fields[ SES_RC_Shop::FIELD_END ] );
 		}
 		return $result;
@@ -306,8 +346,7 @@ class SES_RC_Guest {
 			return false;
 		}
 		if ( self::is_pay_page() ) {
-			$uri   = (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only a number is taken from it.
-			$order = preg_match( '~(?:order-pay[/=]|/checkout/)(\d+)~', $uri, $m ) ? wc_get_order( (int) $m[1] ) : null;
+			$order = wc_get_order( self::pay_page_order() );
 			return $order instanceof WC_Order && $order->get_customer_id() === get_current_user_id() && ! $order->get_meta( self::META_EXTRA_FOR ) && (float) $order->get_total() >= $from;
 		}
 		return WC()->cart && ! WC()->cart->is_empty() && (float) WC()->cart->get_total( 'edit' ) >= $from && self::cart_is_priced();
@@ -397,8 +436,7 @@ class SES_RC_Guest {
 
 	/** The request that places the order, not a page that only looks at it. */
 	private static function is_checkout_request(): bool {
-		$uri = (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only matched.
-		return 1 === preg_match( '~/wc/store(/v1)?/checkout/?(\?|&|$)~', rawurldecode( $uri ) );
+		return self::places_booking( self::store_route() );
 	}
 
 	private static function pay_ready( WC_Order $order ): bool {
@@ -407,8 +445,36 @@ class SES_RC_Guest {
 
 	/** The page behind an emailed pay link. Only confirmed orders can be paid there. */
 	public static function is_pay_page(): bool {
-		$uri = (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput -- only matched.
-		return 1 === preg_match( '~/order-pay/\d+|[?&]order-pay=\d+|/wc/store(/v1)?/checkout/\d+~', $uri );
+		return self::pay_page_order() > 0;
+	}
+
+	/** Number of the order behind the pay link, or 0. */
+	private static function pay_page_order(): int {
+		$route = self::store_route();
+		if ( '' !== $route ) {
+			return preg_match( '~^/wc/store(?:/v1)?/checkout/(\d+)$~', $route, $m ) ? (int) $m[1] : 0;
+		}
+		// phpcs:disable WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- only a number is taken from these.
+		$path = (string) wp_parse_url( (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH );
+		$id   = $_GET['order-pay'] ?? '';
+		// phpcs:enable
+		return preg_match( '~/order-pay/(\d+)~', $path, $m ) ? (int) $m[1] : ( is_string( $id ) ? absint( $id ) : 0 );
+	}
+
+	/** The API address asked for, or '' on a normal page. Read the way WordPress does: "rest_route" goes before the path. */
+	private static function store_route(): string {
+		if ( '' !== self::$route ) {
+			return self::$route;
+		}
+		// phpcs:disable WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput -- only matched.
+		$asked = $_POST['rest_route'] ?? $_GET['rest_route'] ?? null;
+		if ( null === $asked ) {
+			$path  = rawurldecode( (string) wp_parse_url( (string) wp_unslash( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_PATH ) );
+			$at    = strpos( $path, '/' . rest_get_url_prefix() . '/' );
+			$asked = false === $at ? '' : substr( $path, $at + strlen( rest_get_url_prefix() ) + 1 );
+		}
+		// phpcs:enable
+		return is_string( $asked ) ? strtolower( untrailingslashit( $asked ) ) : '/';
 	}
 
 	/**
