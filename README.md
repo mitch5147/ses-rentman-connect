@@ -44,7 +44,7 @@ My account > My details lets customers see, change, remove, keep or delete what 
 
 - Deleting waits while a booking is open, money is owed, or staff have marked a dispute or police report. Nothing tells the website that gear is back, so staff press "Mark gear back and paid" on the staff page.
 - It closes the account and clears contact details, event addresses, notes and the saved Rentman request from their bookings. Name, business, ABN, gear, dates, payments and the agreed hire terms stay, because companies must keep those records for 7 years. Nothing deletes them automatically after that: accounts does it by hand, once the account manager approves.
-- Rentman and Stripe keep their own copies. The "Customer deletions to" address in the plugin's settings gets an email to clear the customer in Rentman once their account manager approves. If that email can't be sent, nothing is deleted.
+- Rentman and Stripe keep their own copies. The "Accounts emails to" address in the plugin's settings gets an email to clear the customer in Rentman once their account manager approves. If that email can't be sent, nothing is deleted.
 - Guests ask by email, and staff press "Delete this guest's details" on a finished booking.
 - "Record ID check" saves only who checked and when.
 
@@ -56,6 +56,7 @@ My account > My details lets customers see, change, remove, keep or delete what 
 - Every press is written on the booking with the person's name, and asks first, showing the amount.
 - Paste the address of any Rentman job under WooCommerce > Rentman Connect > Settings to turn on the page's Rentman buttons.
 - Each booking shows its website number, Rentman project number and name, and invoice numbers, read from Rentman at most every 10 minutes. This works with "Follow Rentman jobs" off, once the booking is linked to a project.
+- A booking confirmed in Rentman with no finished invoice there shows as "Invoice needed", and clears by itself once the invoice is final. At 8am each day, "Accounts emails to" gets one email listing the ones over a business day old. Website bookings only; it never makes an invoice. Needs "Follow Rentman jobs" on.
 - When a booking is cancelled in Rentman after the guest paid, staff type how much goes back. It starts at everything paid, and 0 closes the booking with no refund.
 
 Address suggestions and the map pin at checkout come from Geoapify (`assets/places.js`, key in WooCommerce > Rentman Connect; without a key they are off). The pin goes to Rentman as a Google Maps link in the request's remark. The map is Leaflet 1.9.4, in `assets/leaflet`. GST is a display line only (total / 11): prices already include it and WooCommerce tax stays off.

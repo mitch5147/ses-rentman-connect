@@ -294,10 +294,10 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="ses_accounts_email">Customer deletions to</label></th>
+						<th scope="row"><label for="ses_accounts_email">Accounts emails to</label></th>
 						<td>
 							<input name="accounts_email" id="ses_accounts_email" type="email" class="regular-text" value="<?php echo esc_attr( $settings['accounts_email'] ); ?>" placeholder="<?php echo esc_attr( SES_RC_Settings::notify_email() ); ?>">
-							<p class="description">Who clears a customer in Rentman after they delete their details. Leave empty to use the address above.</p>
+							<p class="description">Gets the morning list of confirmed bookings with no invoice, and the steps for clearing a deleted customer in Rentman. Leave empty to use the address above.</p>
 						</td>
 					</tr>
 					<tr>

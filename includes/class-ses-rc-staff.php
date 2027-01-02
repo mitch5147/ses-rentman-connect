@@ -102,7 +102,7 @@ class SES_RC_Staff {
 	}
 
 	/** @return WC_Order[] */
-	private static function bookings(): array {
+	public static function bookings(): array {
 		$orders = wc_get_orders(
 			array(
 				'type'         => 'shop_order',
@@ -207,6 +207,14 @@ class SES_RC_Staff {
 		}
 		if ( 'queued' !== $sent && ! $yes && ! $closed && ! $over && '' === $state && ! $order->get_meta( SES_RC_Watch::META_PROJECT ) ) {
 			$need( 6, 'blu', 'New booking', $total . '.', 'rentman' );
+		}
+		if ( SES_RC_Invoice_Check::applies( $order ) ) {
+			$invoice = SES_RC_Invoice_Check::state( $order );
+			if ( 'none' === $invoice ) {
+				$need( 7, 'amb', 'Invoice needed', 'Confirmed, but there\'s no invoice in Rentman yet.', 'invoice' );
+			} elseif ( 'draft' === $invoice ) {
+				$need( 7, 'amb', 'Invoice is a draft', 'Finish the invoice in Rentman.', 'invoice' );
+			}
 		}
 
 		return array(
@@ -581,7 +589,7 @@ class SES_RC_Staff {
 				$step   = self::step( $t['do'], $b );
 				$button = $step
 					? '<a class="btn go" href="' . esc_url( self::url( $b['order'], array( 'ask' => $t['do'] ) ) ) . '">' . esc_html( $step['button'] ) . '</a>'
-					: ( 'rentman' === $t['do'] ? self::rentman_button( $b['order'], 'Check in Rentman' ) : '' );
+					: ( in_array( $t['do'], array( 'rentman', 'invoice' ), true ) ? self::rentman_button( $b['order'], 'invoice' === $t['do'] ? 'Open in Rentman' : 'Check in Rentman' ) : '' );
 				$html  .= '<div class="r n"><div>' . self::pill( array( $t['colour'], $t['label'] ) ) . '</div><div class="w"><a class="name" href="' . esc_url( self::url( $b['order'] ) ) . '">' . esc_html( $b['who'] ) . '</a><div class="s">'
 					. esc_html( self::gear( $b['order'] ) . ', ' . self::dates( $b ) . '. ' . $t['text'] ) . '</div>' . self::ids( $b ) . '</div><div>' . $button . '</div></div>';
 			}

@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class SES_RC_Job_Info {
 
-	const META  = '_ses_rc_job_info'; // array( at, ok, number, name, invoices => null (not allowed) | list ).
+	const META  = '_ses_rc_job_info'; // array( at, ok, number, name, invoices => null (not allowed) | list, seen => when invoices were last read ).
 	const HOOK  = 'ses_rc_job_info';
 	const FRESH = 10 * MINUTE_IN_SECONDS;
 	const BATCH = 20;
@@ -29,7 +29,7 @@ class SES_RC_Job_Info {
 
 	public static function get( WC_Order $order ): array {
 		$info = $order->get_meta( self::META );
-		return ( is_array( $info ) ? $info : array() ) + array( 'at' => 0, 'ok' => false, 'number' => '', 'name' => '', 'invoices' => array() );
+		return ( is_array( $info ) ? $info : array() ) + array( 'at' => 0, 'ok' => false, 'number' => '', 'name' => '', 'invoices' => array(), 'seen' => 0 );
 	}
 
 	/** The project number as Rentman shows it. Empty until it has been looked up. */
@@ -60,6 +60,7 @@ class SES_RC_Job_Info {
 			$found = $this->api->get( '/invoices?' . http_build_query( array( 'project' => '/projects/' . $id, 'fields' => 'id,number,date,finalized,is_paid,invoicetype,project' ) ), 6 );
 			if ( ! is_wp_error( $found ) ) {
 				$info['ok']       = true;
+				$info['seen']     = time();
 				$info['invoices'] = array();
 				foreach ( (array) ( $found['data'] ?? array() ) as $row ) {
 					if ( SES_RC_API::ref_id( $row['project'] ?? null ) !== $id ) {

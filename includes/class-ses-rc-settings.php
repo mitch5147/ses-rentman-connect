@@ -18,7 +18,7 @@ class SES_RC_Settings {
 		'live_requests' => 0,
 		// Where request copies and error alerts go. Empty = the site admin email.
 		'notify_email'  => '',
-		// Who clears a customer in Rentman after they delete their details. Empty = the address above.
+		// Gets missing invoice reminders, and clears a customer in Rentman after they delete their details. Empty = the address above.
 		'accounts_email' => '',
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
 		'add_gst'       => 1,
