@@ -251,7 +251,7 @@ class SES_RC_Requests {
 			$lines[] = 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. Then make the invoice in Rentman and email it, with our bank details on it. If you can\'t do the job, set it to Cancelled.';
 		} elseif ( SES_RC_Guest::pays_by_card( $order ) ) {
 			$lines[] = $auto
-				? 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. The website does the rest. If you can\'t do the job, set it to Cancelled.'
+				? 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. The website then charges the Rentman total to the card, or emails a pay link if it\'s more than the amount held. If you can\'t do the job, set it to Cancelled.'
 				: 'NEXT STEP: check availability and price in Rentman, then open the booking and press Confirm or Decline. If the price changed, edit it on the order first.';
 		}
 		SES_RC_Email::team( $subject, $lines, $order );

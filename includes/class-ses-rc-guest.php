@@ -92,7 +92,6 @@ class SES_RC_Guest {
 		// Wording.
 		add_filter( 'render_block_data', array( $this, 'button_label' ) );
 		add_filter( 'render_block_woocommerce/checkout', array( $this, 'checkout_note' ) );
-		add_filter( 'woocommerce_thankyou_order_received_text', array( $this, 'thank_you' ), 20, 2 );
 		foreach ( array( 'on_hold', 'processing', 'completed', 'cancelled', 'failed' ) as $type ) {
 			add_filter( 'woocommerce_email_enabled_customer_' . $type . '_order', array( $this, 'mute_shop_email' ), 20, 2 );
 		}
@@ -487,21 +486,27 @@ class SES_RC_Guest {
 		return '<div class="ses-guest-note" style="background:#eef8f1;border-left:4px solid #0BA14B;padding:14px 18px;margin:0 0 24px">' . esc_html( $text ) . '</div>' . $html;
 	}
 
-	public function thank_you( $text, $order ) {
-		if ( self::pays_by_bank( $order ) && ! $order->has_status( array( 'failed', 'cancelled' ) ) ) {
-			return $order->has_status( 'processing' )
-				? 'Thank you. Your booking is confirmed. We\'ll email you an invoice with our bank details.'
-				: 'Thank you. We have your booking, and there\'s nothing to pay right now. Once we confirm your gear, we\'ll email you an invoice with our bank details.';
+	/** Where a booking is up to, for the page after booking. Empty = not a hire booking, or the payment failed. */
+	public static function stage( WC_Order $order ): string {
+		if ( $order->has_status( 'failed' ) || ! ( self::pays_by_card( $order ) || self::pays_by_bank( $order ) || self::is_account_hire( $order ) ) ) {
+			return '';
 		}
-		if ( ! self::pays_by_card( $order ) || $order->has_status( 'failed' ) ) {
-			return $text;
+		if ( $order->has_status( array( 'cancelled', 'refunded' ) ) ) {
+			return 'cancelled';
 		}
 		if ( $order->is_paid() ) {
-			return 'Thank you. Your hire is paid and your booking is confirmed.';
+			return $order->get_meta( self::META_EXTRA_FOR ) ? 'extra' : ( self::pays_by_card( $order ) ? 'booked' : 'bank-booked' );
 		}
-		return $order->get_meta( self::META_HOLD_END )
-			? 'Thank you. We have your booking and the amount is held on your card, not charged. We\'ll email you once we confirm your gear.'
-			: 'Thank you. We have your hire request. We\'ll confirm the price and email you a link to pay.';
+		if ( self::pays_by_bank( $order ) ) {
+			return 'bank';
+		}
+		if ( self::has_request_item( $order ) ) {
+			return 'request';
+		}
+		if ( ! self::pays_by_card( $order ) ) {
+			return 'check';
+		}
+		return $order->get_meta( self::META_HOLD_END ) ? 'held' : 'wait';
 	}
 
 	/** Shop emails talk about orders being processed; guests get the plain ones below instead. */

@@ -1,0 +1,57 @@
+/* The page after booking. Same look as the account pages. See class-ses-rc-thanks.php. */
+body:has(.ses-done) .entry-hero,body:has(.ses-done) .entry-header{display:none}
+body:has(.ses-done) .content-bg{background:#fff;box-shadow:none}
+body:has(.ses-done) .entry-content-wrap{padding-left:0;padding-right:0}
+body:has(.ses-done) .content-area{margin-top:32px}
+.ses-done{color:#231F20;font-size:17px;line-height:1.5}
+.ses-done .ses-steps{display:flex;gap:10px;list-style:none;margin:0 0 34px;padding:0}
+.ses-steps li{flex:1;margin:0;padding-top:12px;border-top:4px solid #d9d9e2;color:#5a5a6c;font-size:16px;line-height:1.35}
+.ses-steps li>span:first-child{margin-right:8px;font-weight:600}
+.ses-steps .done{border-color:#0BA14B;color:#231F20}.ses-steps .done>span:first-child{color:#087a38}
+.ses-steps .now{border-color:#E60979;color:#E60979;font-weight:600}
+.ses-done h1{font-size:clamp(34px,4vw,52px);font-weight:600;letter-spacing:-.025em;line-height:1.08;margin:0 0 12px}
+.ses-done h2{font-size:26px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0 0 16px}
+.ses-done h3{font-size:19px;font-weight:600;margin:26px 0 6px}
+.ses-lead{font-size:19px;margin:0 0 28px;overflow-wrap:anywhere}
+.ses-next{background:#E60979;color:#fff;border-radius:4px;padding:clamp(24px,4vw,48px);margin:0 0 40px}
+.ses-done .ses-next h2{color:#fff;font-size:clamp(32px,4vw,46px);font-weight:700;margin:0 0 10px}
+.ses-next .ses-money{font-size:clamp(19px,2vw,23px);font-weight:600;line-height:1.35;margin:0}
+.ses-done .ses-next ol{display:flex;flex-wrap:wrap;gap:28px;list-style:none;counter-reset:s;margin:30px 0 0;padding:0}
+.ses-next li{counter-increment:s;flex:1 1 220px;border-top:2px solid #fff;padding-top:14px;margin:0;line-height:1.45}
+.ses-next li::before{content:counter(s);display:block;font:700 34px/1 Outfit,sans-serif;margin-bottom:10px}
+.ses-next li:only-child::before{display:none}
+.ses-next li strong{display:block;font:700 22px/1.25 Outfit,sans-serif;margin-bottom:4px}
+.ses-next .ses-go{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center;margin:32px 0 0}
+.ses-done .ses-next .button{background:#0BA14B;color:#fff;border-radius:99px;padding:14px 28px;font-size:18px;line-height:1.3;text-decoration:none}
+.ses-done .ses-next .button:hover{background:#fff;color:#231F20}
+.ses-done .ses-next .ses-second{color:#fff;text-decoration:underline;text-underline-offset:3px}
+.ses-done .ses-next a:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.ses-both{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:32px;align-items:start}
+.ses-card{border:1px solid #d9d9e2;border-radius:4px}
+.ses-done .ses-card>*{padding:20px 26px;margin:0;border-top:1px solid #d9d9e2}
+.ses-done .ses-card>h2{padding-bottom:0;border:0}
+.ses-done .ses-card .ses-dates{display:grid;grid-template-columns:1fr 1fr;gap:20px;border:0;padding-top:14px}
+.ses-dates p{margin:0}.ses-dates span,.ses-where span{display:block;font-size:15px;color:#5a5a6c}
+.ses-dates strong{font:600 22px/1.3 Outfit,sans-serif}
+.ses-card a,.ses-side a{color:#b00059;overflow-wrap:anywhere}
+.ses-done .ses-card ul{list-style:none;margin:0;padding:8px 26px}
+.ses-card li{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:16px;align-items:center;margin:0;padding:12px 0;font-size:16px;line-height:1.4}
+.ses-card li img{width:64px;height:64px;object-fit:cover;border-radius:4px}.ses-card li b{font-weight:400}
+.ses-card .ses-sums{background:#f8f6f7}.ses-sums>div{display:flex;justify-content:space-between;gap:16px}
+.ses-done dt{font-weight:400}.ses-done dd{margin:0}
+.ses-sums .ses-total{font:600 22px/1.4 Outfit,sans-serif;padding-top:4px}.ses-sums dd{white-space:nowrap}.ses-sums .ses-total dt{font-weight:600}
+.ses-side{background:#f1f1f6;border-radius:4px;padding:24px 28px}
+.ses-side dl{margin:0}.ses-side dl>div{display:flex;gap:16px;padding:9px 0;border-top:1px solid #dcdce6}
+.ses-side dt{flex:0 0 84px;overflow-wrap:normal;color:#5a5a6c}.ses-side dd{min-width:0;overflow-wrap:anywhere}
+.ses-side .ses-phone{margin:0}
+@media(max-width:767px){
+.ses-both{grid-template-columns:1fr}
+.ses-done .ses-steps{gap:6px;margin-bottom:26px}.ses-steps li{font-size:14px}
+.ses-done .ses-next .button{width:100%;text-align:center}
+.ses-done .ses-next ol{gap:22px}.ses-next li{flex-basis:100%}
+.ses-done .ses-card>*,.ses-side{padding-left:18px;padding-right:18px}
+.ses-done .ses-card ul{padding:8px 18px}
+.ses-dates strong{font-size:19px}
+.ses-card li{grid-template-columns:52px minmax(0,1fr) auto;gap:12px}.ses-card li img{width:52px;height:52px}
+}
+@media print{.ses-next .ses-go{display:none}}

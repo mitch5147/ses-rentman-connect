@@ -34,6 +34,8 @@ Google and Apple sign-in: paste the keys on WooCommerce > Customer sign-in, whic
 
 Guests and customers with an account both pay by card: held at checkout, charged when the job is Confirmed in Rentman. Customers with an account can pick bank transfer instead when the booking comes to the "Bank transfer from" amount or more (WooCommerce > Rentman Connect, $2,000 to start, 0 = cards only). Nothing is held then, and staff email the Rentman invoice once the job is confirmed. Our bank details are only on that invoice, never on the website.
 
+The page after booking (`includes/class-ses-rc-thanks.php`) shows the steps, what happens next for how they booked, and the whole booking in one card. It replaces WooCommerce's `checkout/thankyou.php`.
+
 WooCommerce's own "Direct bank transfer" is switched on and worded by this plugin, so leave its settings alone.
 
 ## Guest booking with a card hold
