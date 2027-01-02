@@ -119,7 +119,7 @@ class SES_RC_Shop {
 		if ( ! is_cart() && ( ! is_checkout() || is_wc_endpoint_url() ) ) {
 			return;
 		}
-		wp_enqueue_script( 'ses-rc-cart', plugins_url( 'assets/cart.js', SES_RC_DIR . 'ses-rentman-connect.php' ), array( 'wp-api-fetch', 'wp-data', 'wp-element', 'wp-plugins', 'wc-blocks-checkout', 'wc-blocks-data-store' ), SES_RC_VERSION, true );
+		wp_enqueue_script( 'ses-rc-cart', plugins_url( 'assets/cart.js', SES_RC_DIR . 'ses-rentman-connect.php' ), array( 'wp-api-fetch', 'wp-data', 'wp-element', 'wp-plugins', 'wc-blocks-checkout', 'wc-blocks-data-store', 'wc-blocks-registry' ), SES_RC_VERSION, true );
 		wp_add_inline_script( 'ses-rc-cart', 'window.sesRcCart=' . wp_json_encode( array( 'gst' => SES_RC_Settings::add_gst(), 'terms' => SES_RC_Terms::page() ? get_permalink( SES_RC_Terms::page() ) : '' ) ) . ';', 'before' );
 		wp_register_style( 'ses-rc-cart', false, array(), SES_RC_VERSION );
 		wp_enqueue_style( 'ses-rc-cart' );

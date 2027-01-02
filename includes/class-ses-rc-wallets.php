@@ -1,6 +1,6 @@
 <?php
 /**
- * Apple Pay and Google Pay for guest bookings, through the WooCommerce Stripe plugin.
+ * Apple Pay and Google Pay for bookings, through the WooCommerce Stripe plugin.
  *
  * The wallet buttons normally skip the checkout form. A hire needs its dates and the same details as an
  * account, so here the buttons sit after the form, wait until it is filled in, and send what the guest
@@ -52,7 +52,7 @@ class SES_RC_Wallets {
 
 	/** Moves the wallet buttons and the card form below the hire dates. */
 	public function payment_last( $html ) {
-		if ( ! SES_RC_Guest::is_guest() ) {
+		if ( ! SES_RC_Guest::pays_here() ) {
 			return $html;
 		}
 		$moved = '';
@@ -72,7 +72,7 @@ class SES_RC_Wallets {
 	}
 
 	public function script(): void {
-		if ( ! is_checkout() || is_wc_endpoint_url() || ! SES_RC_Guest::is_guest() ) {
+		if ( ! is_checkout() || is_wc_endpoint_url() || ! SES_RC_Guest::pays_here() ) {
 			return;
 		}
 		wp_enqueue_script( 'ses-rc-wallets', plugins_url( 'assets/wallets.js', SES_RC_DIR . 'ses-rentman-connect.php' ), array( 'wp-data', 'wp-hooks', 'wc-blocks-data-store' ), SES_RC_VERSION, true );
@@ -111,7 +111,7 @@ class SES_RC_Wallets {
 	/** A pay link: the booking already has everything, so the wallet only pays and changes nothing on it. */
 	private static function use_booking_details( int $order_id, $request ): void {
 		$order = wc_get_order( $order_id );
-		if ( ! SES_RC_Guest::is_guest_order( $order ) || ! hash_equals( $order->get_order_key(), (string) $request['key'] ) ) {
+		if ( ! SES_RC_Guest::pays_by_card( $order ) || ! hash_equals( $order->get_order_key(), (string) $request['key'] ) ) {
 			return;
 		}
 		$main   = wc_get_order( (int) $order->get_meta( SES_RC_Guest::META_EXTRA_FOR ) );
@@ -119,6 +119,9 @@ class SES_RC_Wallets {
 		$fields = array();
 		foreach ( array( SES_RC_Shop::FIELD_START, SES_RC_Shop::FIELD_END, SES_RC_Shop::FIELD_VENUE, SES_RC_Guest::FIELD_ABN ) as $field ) {
 			$fields[ $field ] = (string) $source->get_meta( '_wc_other/' . $field );
+		}
+		if ( is_user_logged_in() ) {
+			unset( $fields[ SES_RC_Guest::FIELD_ABN ] ); // Not a checkout field for them: theirs is on the account.
 		}
 		$hire = SES_RC_Shop::hire_details( $source ); // Bookings from before the calendar have DD/MM/YYYY and no address.
 		$fields[ SES_RC_Shop::FIELD_START ]   = $hire['start'] ? $hire['start']->format( 'Y-m-d' ) : '';

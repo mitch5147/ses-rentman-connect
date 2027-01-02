@@ -301,6 +301,13 @@ class SES_RC_Admin {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="ses_bank_from">Bank transfer from</label></th>
+						<td>
+							$ <input name="bank_from" id="ses_bank_from" type="number" min="0" step="1" class="small-text" style="width:7em" value="<?php echo esc_attr( $settings['bank_from'] ); ?>">
+							<p class="description">Customers with an account can choose bank transfer when their booking comes to this much or more, with GST. Put 0 to take cards only.</p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row">Send requests to Rentman</th>
 						<td>
 							<label><input name="live_requests" type="checkbox" value="1" <?php checked( 1, (int) $settings['live_requests'] ); ?>>
@@ -313,7 +320,7 @@ class SES_RC_Admin {
 						<td>
 							<label><input name="watch_rentman" type="checkbox" value="1" <?php checked( 1, (int) $settings['watch_rentman'] ); ?>>
 							Confirm, update and cancel website bookings from their Rentman job</label>
-							<p class="description">When the job reaches a confirmed status, the order is changed to match the job (gear, crew, transport, total + GST) and a guest's card is charged. Changes after that are emailed to you with a link to the order. Needs a token with Projects (read) and Project equipment (read). Checks every 15 minutes, and straight away when Rentman's webhook is set up.</p>
+							<p class="description">When the job reaches a confirmed status, the order is changed to match the job (gear, crew, transport, total + GST) and the customer's card is charged. Changes after that are emailed to you with a link to the order. Needs a token with Projects (read) and Project equipment (read). Checks every 15 minutes, and straight away when Rentman's webhook is set up.</p>
 							<?php
 							$last = get_option( SES_RC_Watch::LAST_OPTION );
 							if ( is_array( $last ) && ! empty( $last['at'] ) ) {

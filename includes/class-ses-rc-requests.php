@@ -121,6 +121,8 @@ class SES_RC_Requests {
 		$abn = $order->get_customer_id() ? (string) get_user_meta( $order->get_customer_id(), SES_RC_Accounts::META_ABN, true ) : '';
 		if ( SES_RC_Guest::is_guest_order( $order ) ) {
 			$abn      = SES_RC_Guest::abn( $order );
+		}
+		if ( SES_RC_Guest::pays_by_card( $order ) || SES_RC_Guest::pays_by_bank( $order ) ) {
 			$remark[] = SES_RC_Guest::summary( $order );
 		}
 		if ( '' !== $abn ) {
@@ -231,22 +233,26 @@ class SES_RC_Requests {
 		$this->email( $order, 'New website hire request' . ( $failed_lines ? ' (check equipment lines)' : '' ) );
 	}
 
-	/** A guest's card payment decides the status of their order; everyone else's waits on hold. */
+	/** A card payment decides the status of its own order; the rest wait on hold. */
 	private function put_on_hold( WC_Order $order ): void {
+		if ( SES_RC_Guest::pays_by_bank( $order ) && $order->has_status( 'processing' ) ) {
+			return; // Confirmed before the request went out.
+		}
 		if ( ! SES_RC_Guest::payment_sets_status( $order ) && ! $order->has_status( array( 'cancelled', 'refunded', 'completed' ) ) ) {
 			$order->update_status( 'on-hold' );
 		}
 	}
 
 	private function email( WC_Order $order, string $subject ): void {
-		$lines = array( 'This customer has an account.' );
-		if ( SES_RC_Guest::is_guest_order( $order ) ) {
-			$lines = array(
-				'Guest booking, no account.',
-				SES_RC_Watch::enabled() && 1 === (int) SES_RC_Settings::get( 'live_requests' )
-					? 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. The website does the rest. If you can\'t do the job, set it to Cancelled.'
-					: 'NEXT STEP: check availability and price in Rentman, then open the booking and press Confirm or Decline. If the price changed, edit it on the order first.',
-			);
+		$lines = array( SES_RC_Guest::is_guest_order( $order ) ? 'Guest booking, no account.' : 'This customer has an account.' );
+		$auto  = SES_RC_Watch::enabled() && SES_RC_Settings::live();
+		if ( SES_RC_Guest::pays_by_bank( $order ) ) {
+			$lines[] = 'They chose bank transfer, so no card is held.';
+			$lines[] = 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. Then make the invoice in Rentman and email it, with our bank details on it. If you can\'t do the job, set it to Cancelled.';
+		} elseif ( SES_RC_Guest::pays_by_card( $order ) ) {
+			$lines[] = $auto
+				? 'NEXT STEP: open this request in Rentman and make it a project. Check the gear is free and the price is right, then set the status to Confirmed. The website does the rest. If you can\'t do the job, set it to Cancelled.'
+				: 'NEXT STEP: check availability and price in Rentman, then open the booking and press Confirm or Decline. If the price changed, edit it on the order first.';
 		}
 		SES_RC_Email::team( $subject, $lines, $order );
 	}

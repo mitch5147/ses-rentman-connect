@@ -20,6 +20,8 @@ class SES_RC_Settings {
 		'notify_email'  => '',
 		// Gets missing invoice reminders, and clears a customer in Rentman after they delete their details. Empty = the address above.
 		'accounts_email' => '',
+		// People with an account may choose bank transfer from this total (with GST). 0 = cards only.
+		'bank_from'     => 2000,
 		// Rentman day rates are ex GST. 1 = add 10% GST to website prices (Australian consumer prices must include GST).
 		'add_gst'       => 1,
 		// Rentman folders whose items are left off the website (comma separated names, any level), e.g. goods for sale.
@@ -48,6 +50,7 @@ class SES_RC_Settings {
 			'live_requests' => empty( $input['live_requests'] ) ? 0 : 1,
 			'notify_email'  => sanitize_email( (string) ( $input['notify_email'] ?? '' ) ),
 			'accounts_email' => sanitize_email( (string) ( $input['accounts_email'] ?? '' ) ),
+			'bank_from'     => isset( $input['bank_from'] ) ? max( 0, (int) preg_replace( '/[^0-9]/', '', explode( '.', (string) $input['bank_from'] )[0] ) ) : (int) self::get( 'bank_from' ),
 			'add_gst'       => empty( $input['add_gst'] ) ? 0 : 1,
 			'skip_folders'  => implode( ', ', array_filter( array_map( 'trim', explode( ',', sanitize_text_field( (string) ( $input['skip_folders'] ?? '' ) ) ) ) ) ),
 			'watch_rentman' => empty( $input['watch_rentman'] ) ? 0 : 1,

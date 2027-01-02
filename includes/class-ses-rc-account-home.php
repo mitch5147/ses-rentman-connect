@@ -45,8 +45,9 @@ class SES_RC_Account_Home {
 		add_filter( 'woocommerce_endpoint_edit-account_title', static fn() => 'Email and password' );
 		add_action( 'woocommerce_account_content', array( $this, 'heading' ), 1 );
 		add_filter( 'woocommerce_account_orders_columns', array( $this, 'booking_columns' ) );
-		add_action( 'woocommerce_my_account_my_orders_column_ses-hire', static fn( $order ) => print( esc_html( self::hire_dates( $order ) ?: 'Not set' ) ) );
+		add_action( 'woocommerce_my_account_my_orders_column_ses-hire', static fn( $order ) => print( esc_html( self::when( $order ) ) ) );
 		add_action( 'woocommerce_my_account_my_orders_column_order-status', static fn( $order ) => print( esc_html( self::status( $order ) ) ) );
+		add_filter( 'woocommerce_my_account_my_orders_actions', array( $this, 'booking_actions' ), 20 );
 		add_filter( 'body_class', array( $this, 'body_class' ) );
 		add_action( 'woocommerce_before_account_navigation', array( $this, 'style' ) );
 		add_action( 'woocommerce_account_content', array( $this, 'home' ), 7 ); // After the details form had its turn.
@@ -102,6 +103,18 @@ class SES_RC_Account_Home {
 			'order-date'    => 'Sent',
 			'order-actions' => $columns['order-actions'] ?? 'Actions',
 		);
+	}
+
+	/** The gear is already booked in Rentman by the time there is something to pay, so cancelling goes through us. */
+	public function booking_actions( $actions ) {
+		unset( $actions['cancel'] );
+		return $actions;
+	}
+
+	/** An extra payment has no dates of its own. */
+	private static function when( WC_Order $order ): string {
+		$for = $order->get_meta( SES_RC_Guest::META_EXTRA_FOR );
+		return $for ? 'Extra for booking #' . $for : ( self::hire_dates( $order ) ?: 'Not set' );
 	}
 
 	private static function hire_dates( WC_Order $order ): string {
@@ -266,7 +279,7 @@ class SES_RC_Account_Home {
 	private function how_it_works(): void {
 		echo '<section><h2>How booking works</h2><ol class="ses-how">
 			<li><strong>Pick your gear</strong>Add what you need to your hire list.</li>
-			<li><strong>Send your dates and venue</strong>It\'s a request, so you don\'t pay anything yet.</li>
+			<li><strong>Send your dates and venue</strong>We only charge you once we confirm your gear.</li>
 			<li><strong>We check it and send a quote</strong>Usually within a few hours on business days.</li>
 			</ol></section>';
 	}

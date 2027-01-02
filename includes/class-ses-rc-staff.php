@@ -124,19 +124,19 @@ class SES_RC_Staff {
 	/** Everything the page shows about one booking, worked out in one place. */
 	public static function look( WC_Order $order ): array {
 		$hire   = SES_RC_Shop::hire_details( $order );
-		$guest  = SES_RC_Guest::is_guest_order( $order );
+		$card   = SES_RC_Guest::pays_by_card( $order );
 		$state  = (string) $order->get_meta( SES_RC_Watch::META_STATE );
 		$sent   = (string) $order->get_meta( SES_RC_Requests::META_STATE );
-		$paid   = $guest && $order->is_paid();
+		$paid   = $card && $order->is_paid();
 		$closed = $order->has_status( array( 'cancelled', 'refunded' ) );
 		$link   = 'yes' === $order->get_meta( SES_RC_Guest::META_PAY_READY );
 		$until  = (int) $order->get_meta( SES_RC_Guest::META_HOLD_END );
-		$owed   = $guest && 'cancelled' !== $state ? SES_RC_Guest::difference( $order ) : 0.0; // Once cancelled, there is one refund to decide.
+		$owed   = $card && 'cancelled' !== $state ? SES_RC_Guest::difference( $order ) : 0.0; // Once cancelled, there is one refund to decide.
 		$given  = SES_RC_Guest::cancel_refund( $order ) ?? (float) $order->get_total_refunded();
 		$decide = $paid && 'cancelled' === $state && null === SES_RC_Guest::cancel_refund( $order ) && (float) $order->get_total_refunded() <= 0 && SES_RC_Guest::refundable( $order ) > 0;
 		$extra  = $owed > 0 ? SES_RC_Guest::unpaid_extra( $order ) : null;
 		$yes    = 'confirmed' === $state || $link || $order->has_status( array( 'processing', 'completed' ) );
-		$wait   = $guest && ! $paid && ! $closed && ! $link; // Nobody has charged the guest or sent them a link.
+		$wait   = $card && ! $paid && ! $closed && ! $link; // Nobody has charged the customer or sent them a link.
 		$total  = self::money( $order->get_total() );
 
 		if ( $closed || 'cancelled' === $state ) {
@@ -149,8 +149,8 @@ class SES_RC_Staff {
 			$booking = $yes ? array( 'grn', 'Confirmed' ) : array( 'blu', 'To check' );
 		}
 
-		if ( ! $guest ) {
-			$payment = array( 'gry', 'On account' );
+		if ( ! $card ) {
+			$payment = array( 'gry', SES_RC_Guest::pays_by_bank( $order ) ? 'Bank transfer' : 'On account' );
 		} elseif ( $closed ) {
 			$payment = array( 'gry', $given > 0 ? self::money( $given ) . ' refunded' : 'Nothing to pay' );
 		} elseif ( $decide ) {
@@ -185,13 +185,13 @@ class SES_RC_Staff {
 		}
 		if ( $wait && $until && ! $over ) {
 			if ( $until <= time() ) {
-				$need( 0, 'red', 'Card hold ran out', 'You can still take it: the guest gets a pay link when it\'s confirmed.', 'rentman' );
+				$need( 0, 'red', 'Card hold ran out', 'You can still take it: the customer gets a pay link when it\'s confirmed.', 'rentman' );
 			} elseif ( $until - time() < self::HOLD_WARNING ) {
 				$need( 0, 'red', 'Card hold ends ' . self::day( $until ), sprintf( '%s held until %s.', self::money( $order->get_meta( SES_RC_Guest::META_HOLD_SUM ) ), wp_date( 'D g:ia', $until ) ), 'confirmed' === $state ? 'confirm' : 'rentman' );
 			}
 		}
 		if ( $wait && in_array( $state, array( 'confirmed', 'skipped' ), true ) ) {
-			$need( 2, 'red', 'Not charged', 'The job is going ahead in Rentman, but the guest hasn\'t paid.', 'confirm' );
+			$need( 2, 'red', 'Not charged', 'The job is going ahead in Rentman, but the customer hasn\'t paid.', 'confirm' );
 		}
 		if ( 'zero' === $state && ! $closed ) {
 			$need( 2, 'amb', 'No price in Rentman', 'The job is confirmed but its total is $0.', 'rentman' );
@@ -223,14 +223,14 @@ class SES_RC_Staff {
 			'start'   => $hire['start'],
 			'end'     => $hire['end'],
 			'venue'   => $hire['venue'],
-			'guest'   => $guest,
+			'guest'   => SES_RC_Guest::is_guest_order( $order ),
 			'closed'  => $closed || 'cancelled' === $state,
 			'over'    => $over,
 			'booking' => $booking,
 			'payment' => $payment,
 			'owed'    => $owed,
 			'extra'   => (bool) $extra,
-			'open'    => $guest && ! $paid && ! $closed,
+			'open'    => $card && ! $paid && ! $closed,
 			'link'    => $link,
 			'charge'  => $order->has_status( 'on-hold' ) && $until > time() && (float) $order->get_total() <= (float) $order->get_meta( SES_RC_Guest::META_HOLD_SUM ),
 			'todo'    => $todo,
