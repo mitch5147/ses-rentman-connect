@@ -30,6 +30,12 @@ The account pages (home, details, bookings) get their look from `assets/account.
 
 Google and Apple sign-in: paste the keys on WooCommerce > Customer sign-in, which also shows the return address each one needs. A button only appears once its keys are saved. No add-on is needed. Apple needs a paid Apple Developer account, and the sending email domain registered there so mail reaches customers who hide their address.
 
+## Paying for a booking: card hold or bank transfer
+
+Guests and customers with an account both pay by card: held at checkout, charged when the job is Confirmed in Rentman. Customers with an account can pick bank transfer instead when the booking comes to the "Bank transfer from" amount or more (WooCommerce > Rentman Connect, $2,000 to start, 0 = cards only). Nothing is held then, and staff email the Rentman invoice once the job is confirmed. Our bank details are only on that invoice, never on the website.
+
+WooCommerce's own "Direct bank transfer" is switched on and worded by this plugin, so leave its settings alone.
+
 ## Guest booking with a card hold
 
 Install and connect the official WooCommerce Stripe plugin. "Book as a guest" then appears at the sign-up step; it stays hidden while Stripe is off. No Stripe settings need changing: this plugin makes checkout hold the card (never charge it), and offers cards only.
@@ -65,4 +71,4 @@ My account > My details lets customers see, change, remove, keep or delete what 
 
 Address suggestions and the map pin at checkout come from Geoapify (`assets/places.js`, key in WooCommerce > Rentman Connect; without a key they are off). The pin goes to Rentman as a Google Maps link in the request's remark. The map is Leaflet 1.9.4, in `assets/leaflet`. GST is a display line only (total / 11): prices already include it and WooCommerce tax stays off.
 
-Customer emails (`includes/class-ses-rc-email.php`) have our logo, colours and company footer, and replace WooCommerce's own email header and footer. Booking emails show a booking summary. Account customers get the same booking emails as guests, without the card wording.
+Customer emails (`includes/class-ses-rc-email.php`) have our logo, colours and company footer, and replace WooCommerce's own email header and footer. Booking emails show a booking summary. Account customers get the same booking emails as guests, with bank transfer wording when they chose that.

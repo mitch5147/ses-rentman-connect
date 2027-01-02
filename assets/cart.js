@@ -24,6 +24,11 @@
 	const update = () => {
 		const list = items();
 		document.body.classList.toggle( 'ses-all-on-request', list.length > 0 && list.every( onRequest ) );
+		// "Hold my card and book" is wrong when they pick bank transfer.
+		const bank = wc.wcBlocksRegistry?.getPaymentMethods?.().bacs;
+		if ( bank && ! bank.placeOrderButtonLabel ) {
+			bank.placeOrderButtonLabel = 'Send my booking';
+		}
 	};
 	wp.data.subscribe( update );
 	update();

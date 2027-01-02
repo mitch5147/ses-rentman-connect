@@ -94,7 +94,7 @@ class SES_RC_My_Details {
 		if ( $order->get_meta( self::META_FLAG ) ) {
 			return 'We still need to sort something out with you on booking ' . $number . '. Please call us.';
 		}
-		if ( SES_RC_Guest::is_guest_order( $order ) && abs( SES_RC_Guest::difference( $order ) ) >= 0.01 ) {
+		if ( SES_RC_Guest::pays_by_card( $order ) && abs( SES_RC_Guest::difference( $order ) ) >= 0.01 ) {
 			return 'Booking ' . $number . ' still has money to settle. The details can be deleted once that\'s done.';
 		}
 		if ( $order->has_status( array( 'cancelled', 'refunded', 'failed', 'completed', 'checkout-draft' ) ) || $order->get_meta( self::META_BACK ) || null !== SES_RC_Guest::cancel_refund( $order ) ) {

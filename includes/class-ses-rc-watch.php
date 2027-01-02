@@ -11,7 +11,7 @@
  *   and an email to the team with the difference and a link to the order. Nothing is charged or refunded here.
  * - Job jumps past Confirmed (e.g. to Complete) first     -> email only, nothing is charged.
  *
- * Card payments for guest orders are handled by SES_RC_Guest through those hooks. Account orders
+ * Card payments are handled by SES_RC_Guest through those hooks. Account orders
  * (no card) only have their status and lines updated here.
  *
  * Off until "Follow Rentman jobs" is ticked. Needs a token with Projects (read) and Project equipment (read).
@@ -391,7 +391,7 @@ class SES_RC_Watch {
 		$order->add_order_note( sprintf( 'Confirmed in Rentman. Order now matches the job: %s (was %s).', wc_price( $order->get_total() ), wc_price( $old ) ) );
 		$order->save();
 
-		if ( SES_RC_Guest::is_guest_order( $order ) && ( $order->is_paid() || $order->get_date_paid() ) ) {
+		if ( SES_RC_Guest::pays_by_card( $order ) && ( $order->is_paid() || $order->get_date_paid() ) ) {
 			// Already paid (e.g. confirmed by hand on the website first): never "confirm" again, only report a change.
 			if ( abs( (float) $order->get_total() - $old ) >= 0.01 ) {
 				do_action( 'ses_rc_rentman_changed', $order, $old, (float) $order->get_total() );
@@ -399,9 +399,9 @@ class SES_RC_Watch {
 			return;
 		}
 
-		if ( ! SES_RC_Guest::is_guest_order( $order ) ) {
+		if ( ! SES_RC_Guest::pays_by_card( $order ) ) {
 			$order->update_status( 'processing', 'Confirmed in Rentman.' );
-			$this->email( $order, 'Booking confirmed from Rentman', array( 'The Rentman job is Confirmed. The website order now matches it and is marked Processing.' ) );
+			$this->email( $order, 'Booking confirmed from Rentman', array_merge( array( 'The Rentman job is Confirmed, and the website booking now matches it.' ), SES_RC_Guest::pays_by_bank( $order ) ? array( 'This customer pays by bank transfer.', SES_RC_Guest::BANK_NEXT ) : array() ) );
 		}
 
 		do_action( 'ses_rc_rentman_confirmed', $order, (float) $order->get_total(), (int) $order->get_meta( self::META_PROJECT ) );
@@ -431,7 +431,7 @@ class SES_RC_Watch {
 			'Now:',
 			$this->line_summary( $order ),
 		);
-		if ( SES_RC_Guest::is_guest_order( $order ) && abs( $diff ) >= 0.01 ) {
+		if ( SES_RC_Guest::pays_by_card( $order ) && abs( $diff ) >= 0.01 ) {
 			$what[] = '';
 			$what[] = 'Nothing has been charged or refunded. Open the order to ' . ( $diff > 0 ? 'send the customer a pay link for the extra.' : 'refund the difference.' );
 		}
@@ -449,10 +449,10 @@ class SES_RC_Watch {
 		$order->add_order_note( $why );
 		$order->save();
 
-		if ( ! SES_RC_Guest::is_guest_order( $order ) ) {
+		if ( ! SES_RC_Guest::pays_by_card( $order ) ) {
 			$order->update_status( 'cancelled', $why );
 			$this->email( $order, 'Booking cancelled from Rentman', array( $why, 'confirmed' === $was ? 'It had already been confirmed: check whether anything needs refunding. The website never refunds by itself.' : 'It had not been confirmed yet.' ) );
-		} // Guest orders: SES_RC_Guest does the card, the status and the emails.
+		} // Card bookings: SES_RC_Guest does the card, the status and the emails.
 
 		do_action( 'ses_rc_rentman_cancelled', $order, $why );
 	}
