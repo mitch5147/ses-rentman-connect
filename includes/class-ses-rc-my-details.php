@@ -155,10 +155,11 @@ class SES_RC_My_Details {
 		$lines = array(
 			$name . ' (' . $email . ') asked us to delete their details. The website has done its part.',
 			'',
-			'Please do this in Rentman:',
-			'1. Find the customer and remove their phone, email and address. Leave their name, jobs and invoices.',
-			'2. Email them to say it\'s done.',
-			'3. Delete this email.',
+			'This is a job for accounts:',
+			'1. Ask the customer\'s account manager to approve it. Change nothing in Rentman before they do.',
+			'2. In Rentman, find the customer and remove their phone, email and address. Leave their name, jobs and invoices.',
+			'3. Email them to say it\'s done.',
+			'4. Delete this email.',
 		);
 		$jobs  = array();
 		foreach ( $orders as $order ) {
